@@ -1,0 +1,30 @@
+# Hand-object interaction scoring and object-specific "using" rules.
+# A held object becomes "using" when its functional cue is observed.
+# Cues:
+#   near_face            object center inside the (expanded) face region of the person
+#   in_object: <label>   object box overlaps a <label> box by at least `min_overlap` of its area
+#   above_object: <label> object is above and close to a <label> object (e.g. kettle over cup)
+#   both_hands_near      both hands of the person are near the object (keyboard, laptop)
+
+hold_weights:          # weights of the holding score (sum to 1)
+  contact: 0.25        # fingertip contact with the object box
+  grasp_fit: 0.25      # grasp point (pinch midpoint / curled fingertips) inside the object
+  pose: 0.20           # fist or pinch hand pose
+  overlap: 0.10        # hand box overlapping the object box
+  coupling: 0.20       # object moves together with the hand
+hold_threshold: 0.60
+grasp_poses: [fist, pinch]
+pointing_alignment: 0.95     # cosine between index finger and direction to the object
+pointing_max_distance: 0.5   # normalised; objects further away are not "pointed at"
+face_margin: 0.3             # face region is expanded by this fraction of its size
+
+using_rules:
+  cup:       {cue: near_face}
+  kettle:    {cue: above_object, target: cup}
+  spoon:     {cue: in_object, target: cup, min_overlap: 0.15}
+  container: {cue: above_object, target: cup}
+  jug:       {cue: above_object, target: cup}
+  phone:     {cue: near_face}
+  toothbrush: {cue: near_face}
+  laptop:    {cue: both_hands_near}
+  book:      {cue: both_hands_near}

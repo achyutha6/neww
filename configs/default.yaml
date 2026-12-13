@@ -1,0 +1,170 @@
+# Default configuration for the HBU assistive pipeline.
+# Relative paths are resolved against the project root (the parent of this configs/ folder).
+# Any key can be overridden with an environment variable: HBU_<SECTION>__<KEY>=value
+# (e.g. HBU_VLM__BACKENDS='[mock]', HBU_PERCEPTION__DEVICE=cpu).
+
+logging:
+  level: INFO
+
+output:
+  dir: outputs
+  save_video: true
+  save_audio: true
+
+video:
+  fps_target: 15          # frames per second processed (input is resampled)
+  resize_width: 640       # frames are resized to this width (aspect kept); 0 = keep
+  max_frames: 0           # 0 = no limit
+
+perception:
+  mode: auto              # auto | real | synthetic. auto = synthetic if <video>.gt.json exists
+  device: auto            # auto | cpu | cuda | cuda:0 ...
+  imgsz: 640
+  detect_stride: 1        # run the detector every N frames; boxes are extrapolated in between
+  face_region_ratio: 0.28 # top fraction of a person box treated as the head/face region
+  synthetic_noise:        # observation noise added in synthetic mode (simulates a real detector)
+    bbox_jitter_px: 1.5
+    landmark_jitter_px: 1.0
+    drop_prob: 0.02       # per object per frame (exercises ghost persistence)
+    conf_range: [0.55, 0.95]
+    seed: 0
+
+detector:
+  model: yolov8n.pt
+  weights_dir: models
+  conf: 0.30
+  iou: 0.50
+  classes_of_interest: [person, cup, wine glass, bottle, vase, bowl, spoon, fork, knife,
+                        dining table, cell phone, book, laptop, keyboard, mouse, remote,
+                        scissors, toothbrush, chair, backpack, handbag]
+  open_vocab:
+    enabled: false        # YOLO-World open-vocabulary detector (needs extra weights)
+    model: yolov8s-worldv2.pt
+    classes: [person, kettle, cup, mug, spoon, tea bag, sugar bowl, milk carton, bowl, table, bottle]
+
+vocabulary_file: configs/object_vocabulary.yaml
+safety_file: configs/safety.yaml   # fall monitoring thresholds (real-time seconds)
+
+tracker:
+  type: bytetrack         # ultralytics built-in tracker config name
+  history_len: 60         # frames of bbox history kept per track
+  ghost_frames: 10        # frames a lost track is kept alive (e.g. occluded by a hand)
+  velocity_frames: 5      # frames used to estimate velocity
+  match_iou: 0.3          # IoU used by the fallback tracker when the detector has no IDs
+
+hands:
+  backend: mediapipe      # mediapipe | mock
+  max_hands: 2
+  detection_confidence: 0.5
+  tracking_confidence: 0.5
+  model_path: models/hand_landmarker.task
+  model_url: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task
+  finger_extension_ratio: 1.15   # tip-to-wrist / pip-to-wrist above this = finger extended
+  pinch_ratio: 0.35              # thumb-index tip distance / palm size below this = pinch
+  mirrored_input: false          # true for selfie/webcam-mirrored video (affects left/right labels)
+  every_n_frames: 1              # run the hand landmarker every N frames (reuse last result between)
+
+pose:
+  enabled: false          # optional body keypoints (YOLOv8-pose)
+  model: yolov8n-pose.pt
+
+interaction:
+  rules_file: configs/interaction_rules.yaml
+  near_distance: 0.12          # normalized (by frame diagonal) fingertip-to-box distance for "near"
+  touch_distance: 0.025        # normalized distance treated as contact
+  hold_overlap: 0.15           # hand-box / object-box overlap ratio supporting a grasp
+  motion_coupling_min: 0.6     # correlation of hand/object velocity supporting "holding"
+  min_start_frames: 3          # hysteresis: consecutive frames before a relation starts
+  min_end_frames: 4            # hysteresis: absent frames before a relation ends
+  ema_alpha: 0.4               # confidence smoothing
+  object_near_distance: 0.18   # normalized center distance for object-object "near"
+
+motion:
+  window: 30                   # frames in the sliding motion window
+  still_speed: 0.002           # normalized speed below which a hand counts as still
+  periodicity_min_lag: 3
+  periodicity_max_lag: 20
+  periodicity_threshold: 0.45  # autocorrelation peak needed to call motion periodic
+
+activity:
+  activities_file: configs/activities.yaml
+  window_size: 20              # frames per feature window
+  stride: 5
+  rule_weight: 0.5             # fusion weight of the rule engine (classifier gets 1 - this)
+  unknown_threshold: 0.35      # fused score below this = idle/unknown
+  min_segment_windows: 2       # windows a new label must persist before it is accepted
+  center_align: true           # attribute each window's label to its centre frames (removes half-window lag)
+  classifier_path: models/activity_clf.joblib
+  classifier:
+    n_estimators: 150
+    max_depth: 12
+    random_state: 0
+
+vlm:
+  backends: [anthropic, mock]  # tried in order; unavailable backends are skipped
+  prompt_mode: adaptive        # adaptive | static (static = ablation baseline)
+  templates_file: configs/prompt_templates.yaml
+  max_tokens: 300
+  token_budget: 450            # approx prompt tokens (chars / 4, system text included) before trimming
+  recent_s: 6.0                # interactions within this many seconds count as "recent" context
+  keyframe_count: 2
+  async_mode: true
+  cache_size: 64
+  log_file: vlm_log.jsonl
+  triggers:
+    on_interaction_change: true
+    on_activity_change: true
+    low_confidence: 0.5
+    refresh_interval_s: 8.0
+    cooldown_s: 3.0
+    every_n_frames: 0          # >0 = ablation baseline: call the VLM every N frames, ignoring events
+  fusion:
+    agree_boost: 0.15
+    min_vlm_confidence: 0.5
+  anthropic:
+    model: claude-opus-5-5
+    effort: low
+    timeout_s: 30
+    max_retries: 1
+    server_fallbacks: true
+  local_hf:
+    model: HuggingFaceTB/SmolVLM-256M-Instruct
+    max_image_side: 384
+
+assist:
+  modalities:
+    text: true
+    audio: true
+    visual: true
+  language: en
+  strings_dir: configs/strings
+  verbosity: normal            # brief | normal | detailed
+  quiet_mode: false
+  cooldown_s: 4.0              # minimum gap between non-safety messages
+  min_gap_s: 1.0               # a higher-priority message may interrupt the cooldown after this gap
+  viewpoint: facing            # facing (camera looks at the user) | egocentric (camera at the user's eyes)
+  dedup_window_s: 20.0         # identical messages are not repeated within this window
+  safety_cooldown_s: 6.0
+  descriptive_interval_s: 10.0 # descriptive messages at most this often
+  safety_rules_file: configs/safety_rules.yaml
+  tasks_dir: configs/tasks
+  active_task: make_tea        # '' = no routine
+  step_confirm_windows: 2      # windows of evidence needed to complete a task step
+  tts_engines: [pyttsx3, gtts, silent]
+  tts_async: true
+
+overlay:
+  side_panel: true
+  side_panel_width: 270
+  font_scale: 0.5
+  draw_hands: true
+  draw_interactions: true
+
+app:
+  max_upload_mb: 200
+  allowed_extensions: [.mp4, .avi, .mov, .mkv, .webm]
+  api_host: 0.0.0.0
+  api_port: 8000
+  cors_origins: ["*"]
+  job_ttl_s: 3600
+  max_processing_s: 900

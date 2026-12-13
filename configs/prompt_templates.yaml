@@ -1,0 +1,69 @@
+# Prompt templates for the VLM layer. Placeholders:
+#   {facts}     structured scene facts built by the adaptive prompt builder
+#   {question}  situation-specific question
+#   {labels}    allowed activity labels
+#   {format}    the output-format instruction below
+# The builder picks a template per situation (see hbu/vlm/prompt_builder.py).
+
+format: >-
+  Answer with one JSON object only, no other text:
+  {{"activity": one of [{labels}], "objects": [names of the objects you can see that matter],
+  "confidence": 0.0-1.0, "description": "one short plain sentence about what the person is doing",
+  "assistance_suggestion": "one short helpful sentence for the user, or empty",
+  "step_answer": "short answer to the question, or empty"}}
+
+system: >-
+  You assist a person at home through a camera. You get one or more frames and facts measured by a
+  vision system (object detector, hand tracker, activity recogniser). The facts can be wrong; trust
+  what you see. Some objects are detector proxies (a kettle may be detected as a bottle): name them
+  by what they really are. Use short, plain words.
+
+templates:
+  general_description:
+    question: "What is the person doing with these objects right now?"
+    text: |-
+      Facts:
+      {facts}
+      Question: {question}
+      {format}
+
+  activity_verification:
+    question: "The vision system is unsure. Is the person {hypothesis}? If not, what are they doing?"
+    text: |-
+      Facts:
+      {facts}
+      Question: {question}
+      {format}
+
+  object_guidance:
+    question: "The user seems to be looking for the {target}. Where is it relative to the user's hand?"
+    text: |-
+      Facts:
+      {facts}
+      Question: {question}
+      {format}
+
+  task_step_check:
+    # Tea making: e.g. "The user is making tea and is on step 3. Hand holds a spoon near the cup.
+    # Is the user adding sugar or stirring?"
+    question: "The user is {task_title} and is on step {step_number} ({step_title}). {observation} Is the user {option_a} or {option_b}?"
+    text: |-
+      Facts:
+      {facts}
+      Question: {question}
+      {format}
+
+  safety_check:
+    question: "The user is handling a {hazard} {motion}. Is anything unsafe (spilling, burning, dropping)?"
+    text: |-
+      Facts:
+      {facts}
+      Question: {question}
+      {format}
+
+  static_baseline:
+    # Ablation baseline: same output format, no scene-specific context.
+    question: "Describe this image."
+    text: |-
+      {question}
+      {format}

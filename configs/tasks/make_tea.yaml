@@ -1,0 +1,71 @@
+# Tea-making routine (flagship scenario).
+# Each step lists the evidence that completes it:
+#   activities: recognised activity labels (with optional objects that must be involved)
+#   transfer:   a held tool carried from one object into another (e.g. spoon: container -> cup);
+#               each transfer completes exactly one step
+#   relation:   an interaction held for a while, e.g. {object: toothbrush, relation: using}
+#   alt:        an alternative piece of evidence (e.g. serving = putting the cup down after stirring)
+#   keywords:   words in the VLM answer / confirmed object names that pick this step when
+#               several steps share the same evidence (tea vs sugar)
+# Optional steps are never reported as missed.
+
+id: make_tea
+title: Make tea
+title_progressive: making tea
+start_message: "Let's make tea. First: {instruction}"
+finish_message: "Your tea is ready. Enjoy!"
+search_timeout_s: 4.0        # no interaction for this long while a step is pending -> object guidance
+
+steps:
+  - id: pour
+    title: Pour hot water into the cup
+    verb: pouring water
+    instruction: pour hot water from the kettle into the cup
+    evidence:
+      activities: [pouring]
+      objects: [kettle]
+    target_objects: [kettle, cup]
+
+  - id: add_tea
+    title: Add tea (bag or powder)
+    verb: adding tea
+    instruction: add tea to the cup
+    evidence:
+      transfer: {held: spoon, from: container, to: cup}
+      keywords: [tea, tea bag, tea powder, tea caddy, tea box, leaves]
+    target_objects: [spoon, container]
+
+  - id: add_sugar
+    title: Add sugar or milk
+    optional: true
+    verb: adding sugar or milk
+    instruction: add sugar or milk if you like
+    evidence:
+      transfer: {held: spoon, from: container, to: cup}
+      keywords: [sugar, milk, sugar bowl, honey]
+    target_objects: [spoon, container]
+
+  - id: stir
+    title: Stir the tea
+    verb: stirring
+    instruction: stir the tea with the spoon
+    evidence:
+      activities: [stirring]
+    target_objects: [spoon, cup]
+
+  - id: drink
+    title: Drink or serve
+    verb: drinking
+    instruction: drink your tea or put the cup on the table to serve
+    terminal: true
+    evidence:
+      activities: [drinking]
+      alt: {activities: [placing_object], objects: [cup], requires_done: [stir]}
+    target_objects: [cup]
+
+# How the prompt builder phrases each recognised activity in a task_step_check question.
+activity_verbs:
+  pouring: pouring water
+  adding_ingredient: adding sugar or tea
+  stirring: stirring
+  drinking: drinking

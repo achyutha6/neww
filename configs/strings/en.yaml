@@ -1,0 +1,18 @@
+# User-facing strings (English). Add configs/strings/<lang>.yaml with the same keys
+# and set assist.language to translate the assistant.
+safety_hot_fast: "Careful! The {object} is hot. Please move it slowly."
+safety_sharp: "Careful with the {object}. Keep the blade away from you."
+safety_left_behind: "You left the hot {object} behind."
+step_done: "Done: {done}."
+next_step: "Next: {instruction}."
+object_location: "The {object} is {where}."
+out_of_order: "You started {did} before {skipped}."
+remember_step: "Remember to {instruction}."
+missed_step: "It looks like you skipped: {steps}."
+done_late: "Good, {step} is done now."
+search_help: "Looking for the {object}? It is {where}."
+finished: "{message}"
+optional_skipped: "{step} skipped (optional)."
+activity_detail: "I see: {evidence}."
+seconds_ago: "{n} seconds ago"
+minutes_ago: "{n} minutes ago"

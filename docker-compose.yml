@@ -1,0 +1,16 @@
+services:
+  hbu:
+    build: .
+    image: hbu-assistive:latest
+    ports:
+      - "7860:7860"   # Streamlit UI
+      - "8000:8000"   # FastAPI (optional; remove if not needed)
+    environment:
+      # Optional: real VLM. Leave unset to run fully offline with the mock backend.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - HBU_PERCEPTION__DETECT_STRIDE=${HBU_PERCEPTION__DETECT_STRIDE:-1}
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 4g

@@ -1,0 +1,125 @@
+# Activity vocabulary (tea making, taking medicine, brushing teeth, generic object handling).
+#
+# Each activity is scored per feature window by the rule engine:
+#   cues: feature conditions. `feature` names come from hbu.activity.features
+#         (e.g. hold:kettle, above:kettle|cup, hand_periodicity). Use `features: [...]`
+#         with `agg: max` to accept any of several features.
+#         op '>=' or '<='; partial credit below the threshold; `required: true` cues
+#         that are not met cut the score sharply.
+#   evidence: shown to the user/VLM when the cue holds; {dur} = seconds within the window.
+#   phrase: user-friendly sentence; {object} is filled with the main object.
+#   objects: the canonical objects involved (used for participants and VLM prompts).
+#
+# To add an activity: add an entry here (and optionally labelled clips in
+# data/labeled/<activity>/), then rebuild the dataset and retrain:
+#   python scripts/build_dataset.py && python scripts/train_classifier.py
+
+activities:
+  pouring:
+    description: Pouring water from the kettle or a jug into the cup.
+    phrase: "You are pouring water into the {object}."
+    objects: [kettle, jug, cup]
+    main_object: cup
+    min_duration_s: 1.0
+    cues:
+      - {features: ["hold:kettle", "hold:jug"], agg: max, op: ">=", value: 0.6, weight: 0.35, required: true, evidence: "holding the kettle or jug for {dur:.1f} s"}
+      - {features: ["above:kettle|cup", "above:jug|cup"], agg: max, op: ">=", value: 0.5, weight: 0.35, required: true, evidence: "kettle or jug held above the cup"}
+      - {feature: "hand_speed_mean", op: "<=", value: 0.006, weight: 0.15, evidence: "hand held steady"}
+      - {features: ["using:kettle", "using:jug"], agg: max, op: ">=", value: 0.4, weight: 0.15, evidence: "tipped toward the cup"}
+
+  adding_ingredient:
+    description: Adding tea, sugar or milk to the cup with a spoon.
+    phrase: "You are adding something to the {object} with the spoon."
+    objects: [spoon, container, cup]
+    main_object: cup
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:spoon", op: ">=", value: 0.6, weight: 0.3, required: true, evidence: "holding the spoon"}
+      - {features: ["near:spoon|cup", "near:spoon|container"], agg: max, op: ">=", value: 0.5, weight: 0.3, required: true, evidence: "spoon between the container and the cup"}
+      - {feature: "hand_periodicity", op: "<=", value: 0.35, weight: 0.25, evidence: "no stirring motion"}
+      - {feature: "hand_path", op: ">=", value: 0.03, weight: 0.15, evidence: "spoon carried toward the cup"}
+
+  stirring:
+    description: Stirring the tea with a spoon.
+    phrase: "You are stirring the {object}."
+    objects: [spoon, cup]
+    main_object: tea
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:spoon", op: ">=", value: 0.6, weight: 0.25, required: true, evidence: "holding the spoon"}
+      - {feature: "in:spoon|cup", op: ">=", value: 0.5, weight: 0.25, required: true, evidence: "spoon in the cup"}
+      - {feature: "hand_periodicity", op: ">=", value: 0.45, weight: 0.35, required: true, evidence: "repetitive circular hand motion"}
+      - {feature: "hand_circularity", op: ">=", value: 0.2, weight: 0.15, evidence: "circular hand path"}
+
+  drinking:
+    description: Drinking from the cup.
+    phrase: "You are drinking from the {object}."
+    objects: [cup]
+    main_object: cup
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:cup", op: ">=", value: 0.6, weight: 0.3, required: true, evidence: "holding the cup"}
+      - {feature: "near_face:cup", op: ">=", value: 0.5, weight: 0.5, required: true, evidence: "cup held near the face for {dur:.1f} s"}
+      - {feature: "hand_speed_mean", op: "<=", value: 0.006, weight: 0.2, evidence: "hand held steady"}
+
+  taking_pill:
+    description: Bringing a pill to the mouth (an empty pinching hand at the face, no cup held).
+    phrase: "You are taking your pill."
+    objects: [pill_bottle]
+    main_object: none
+    min_duration_s: 0.6
+    cues:
+      - {feature: "hand_near_face", op: ">=", value: 0.4, weight: 0.45, required: true, evidence: "hand at the mouth for {dur:.1f} s"}
+      - {feature: "hold:any", op: "<=", value: 0.2, weight: 0.25, required: true, evidence: "nothing held in the hand"}
+      - {feature: "pose:pinch", op: ">=", value: 0.5, weight: 0.3, evidence: "pinch grip, as when holding a pill"}
+
+  brushing_teeth:
+    description: Brushing the teeth (the toothbrush held at the mouth, moved back and forth).
+    phrase: "You are brushing your teeth."
+    objects: [toothbrush]
+    main_object: toothbrush
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:toothbrush", op: ">=", value: 0.6, weight: 0.3, required: true, evidence: "holding the toothbrush"}
+      - {feature: "near_face:toothbrush", op: ">=", value: 0.5, weight: 0.4, required: true, evidence: "toothbrush at the mouth for {dur:.1f} s"}
+      - {feature: "hand_periodicity", op: ">=", value: 0.3, weight: 0.3, evidence: "back-and-forth brushing motion"}
+
+  picking_up_object:
+    description: Reaching for and picking up an object.
+    phrase: "You are picking up the {object}."
+    phrase_generic: "You are picking something up."
+    objects: []
+    main_object: held
+    min_duration_s: 0.5
+    cues:
+      - {features: ["hold_started", "rel_any:near"], agg: max, op: ">=", value: 0.3, weight: 0.25, evidence: "hand reached the object"}
+      - {feature: "held_rise", op: ">=", value: 0.03, weight: 0.3, evidence: "object lifted"}
+      - {feature: "hand_speed_mean", op: ">=", value: 0.004, weight: 0.25, evidence: "hand moving"}
+      - {feature: "hand_periodicity", op: "<=", value: 0.35, weight: 0.2, evidence: "no repetitive motion"}
+
+  placing_object:
+    description: Putting an object down on the table.
+    phrase: "You put the {object} down."
+    phrase_generic: "You put something down."
+    objects: []
+    main_object: held
+    min_duration_s: 0.5
+    cues:
+      - {feature: "hold_ended", op: ">=", value: 0.5, weight: 0.3, evidence: "object released"}
+      - {feature: "held_drop", op: ">=", value: 0.03, weight: 0.35, evidence: "object lowered"}
+      - {feature: "hand_speed_mean", op: ">=", value: 0.004, weight: 0.2, evidence: "hand moving"}
+      - {feature: "hand_periodicity", op: "<=", value: 0.35, weight: 0.15, evidence: "no repetitive motion"}
+
+  idle:
+    description: No object interaction; hands resting.
+    phrase: "Waiting."
+    objects: []
+    main_object: none
+    min_duration_s: 0.5
+    cues:
+      - {feature: "hold:any", op: "<=", value: 0.1, weight: 0.4, required: true, evidence: "nothing held"}
+      - {feature: "stillness_ratio", op: ">=", value: 0.5, weight: 0.4, evidence: "hands resting"}
+      - {feature: "rel_any:near", op: "<=", value: 0.5, weight: 0.2, evidence: "hands away from objects"}
+
+# Label used when no activity reaches activity.unknown_threshold.
+fallback: idle

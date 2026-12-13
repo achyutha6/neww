@@ -1,0 +1,55 @@
+# Take-medicine routine: pour a glass of water, take one pill, swallow it with water.
+# Evidence keys are explained in make_tea.yaml. Extra keys used here:
+#   object_overrides: detector labels mapped differently while this routine is active.
+#     COCO has no pill bottle or jug, so a "bottle" on this table is the pill bottle and a
+#     "vase" is the water jug (a water bottle would also read as the pill bottle: use a jug,
+#     the open-vocabulary detector, or a VLM to confirm the name).
+#   repeat_message: said as a safety alert when the step's evidence is seen again after the
+#     step is done ({ago} = time since it was done), e.g. a second dose.
+#   finish_with_issues_message: closing sentence when something went wrong (a missed step or a
+#     second dose), instead of finish_message.
+
+id: take_medicine_reminder
+title: Take medicine
+title_progressive: taking your medicine
+start_message: "Reminder: it is time for your medicine. First: {instruction}"
+finish_message: "Medicine taken. Well done."
+finish_with_issues_message: "Please check your medicine, and ask someone for help if you are not sure."
+search_timeout_s: 5.0
+
+object_overrides:
+  bottle: pill_bottle
+  vase: jug
+
+steps:
+  - id: pour_water
+    title: Pour a glass of water
+    verb: pouring water
+    instruction: pour a glass of water from the jug
+    evidence:
+      activities: [pouring]
+      objects: [jug, kettle]
+    target_objects: [jug, cup]
+
+  - id: take_pill
+    title: Take one pill
+    verb: taking the pill
+    instruction: take one pill from the pill bottle
+    evidence:
+      activities: [taking_pill]
+    target_objects: [pill_bottle]
+    repeat_message: "Stop: you already took your pill {ago}. Do not take a second dose."
+
+  - id: drink
+    title: Swallow it with water
+    verb: drinking water
+    instruction: swallow the pill with some water
+    terminal: true
+    evidence:
+      activities: [drinking]
+    target_objects: [cup]
+
+activity_verbs:
+  pouring: pouring water
+  taking_pill: taking a pill
+  drinking: drinking water

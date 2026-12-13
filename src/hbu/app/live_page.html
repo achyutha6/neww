@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fall monitor - live</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
+  #wrap { display: flex; flex-wrap: wrap; gap: 12px; padding: 10px; }
+  #video { max-width: 100%; width: 640px; border-radius: 6px; background: #222; }
+  #side { flex: 1; min-width: 260px; }
+  #state { font-size: 2.4em; font-weight: 700; margin: 4px 0; }
+  #countdown { font-size: 1.6em; margin-bottom: 10px; }
+  #banner { display: none; padding: 14px; font-size: 1.4em; font-weight: 700; border-radius: 6px; }
+  #banner.alarm { display: block; background: #d22; color: #fff; animation: flash 1s infinite; }
+  #banner.warn { display: block; background: #e80; color: #000; }
+  @keyframes flash { 50% { background: #800; } }
+  button { font-size: 1.2em; padding: 12px 18px; margin: 6px 6px 0 0; border-radius: 6px; border: 0; cursor: pointer; }
+  #ok { background: #2a2; color: #fff; font-size: 1.6em; width: 100%; }
+  #msg, #note { color: #bbb; margin-top: 8px; }
+  .s-ALARM, .s-PRE_ALARM, .s-PERSON_LOST { color: #f55; }
+  .s-CHECK_IN, .s-CONFIRMED_DOWN, .s-POSSIBLE_FALL { color: #fa3; }
+  .s-MONITORING, .s-RECOVERED, .s-CANCELLED_BY_USER { color: #5d5; }
+  /* ?mode=sound: only the browser sound switch (the dashboard shows everything else) */
+  body.sound-only { background: #fff; color: #111; }
+  body.sound-only #video, body.sound-only #state, body.sound-only #countdown, body.sound-only #banner,
+  body.sound-only #ok, body.sound-only #test, body.sound-only #note { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <img id="video" alt="live stream (not recorded)">
+  <div id="side">
+    <div id="banner"></div>
+    <div id="state">-</div>
+    <div id="countdown"></div>
+    <button id="ok">I am OK</button>
+    <button id="sound">Enable sound in this browser</button>
+    <button id="test">Test alarm</button>
+    <div id="msg"></div>
+    <div id="note">Press <b id="key">c</b> or Space to say "I am OK". Raising both arms for 2 s also cancels.
+      <br>Assistive aid, not a medical device: it can miss falls or raise false alarms, needs the whole
+      body in view, and needs the consent of anyone filmed. Nothing is recorded.</div>
+  </div>
+</div>
+<audio id="siren" src="siren.wav" loop preload="auto"></audio>
+<script>
+  const $ = (id) => document.getElementById(id);
+  if (new URLSearchParams(location.search).get("mode") === "sound") {
+    document.body.classList.add("sound-only");  // no second video stream
+  } else {
+    $("video").src = "stream";
+  }
+  let sound = false, lastMsg = -1, cancelKey = "c";
+  async function post(path) { try { await fetch(path, { method: "POST" }); } catch (e) {} }
+  $("ok").onclick = () => post("cancel?source=browser%20button");
+  $("test").onclick = () => post("test-alarm");
+  $("sound").onclick = () => {
+    sound = true; $("sound").textContent = "Sound on";
+    const a = $("siren"); a.muted = true; a.play().then(() => { a.pause(); a.muted = false; }).catch(() => {});
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() === cancelKey || e.code === "Space") { e.preventDefault(); post("cancel?source=keyboard"); }
+  });
+  async function poll() {
+    try {
+      const s = await (await fetch("status")).json();
+      cancelKey = (s.cancel_key || "c").toLowerCase(); $("key").textContent = cancelKey;
+      $("state").textContent = s.state.replace(/_/g, " ") + (s.accelerated ? "  (TEST CLOCK x" + s.time_scale + ")" : "");
+      $("state").className = "s-" + s.state;
+      $("countdown").textContent = s.countdown_s != null ? s.next_step + " in " + Math.round(s.countdown_s) + " s" : "";
+      const b = $("banner"); b.textContent = s.banner.text; b.className = s.banner.text ? s.banner.level : "";
+      const siren = $("siren");
+      if (sound && s.siren && siren.paused) siren.play().catch(() => {});
+      if (!s.siren && !siren.paused) { siren.pause(); siren.currentTime = 0; }
+      const msgs = s.messages || [];
+      if (lastMsg < 0) lastMsg = msgs.length ? msgs[msgs.length - 1].id : 0;  // no replay on page load
+      for (const m of msgs) {
+        if (m.id > lastMsg) {
+          lastMsg = m.id; $("msg").textContent = m.text;
+          if (sound && !s.siren && window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(m.text));
+        }
+      }
+      $("msg").title = (s.warnings || []).join("; ");
+    } catch (e) { $("state").textContent = "API not reachable"; }
+    setTimeout(poll, 700);
+  }
+  poll();
+</script>
+</body>
+</html>

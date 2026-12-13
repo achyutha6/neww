@@ -1,0 +1,133 @@
+{
+ "SYNTHETIC": true,
+ "samples": {
+  "fall_no_recovery": {
+   "description": "falls, moves on the floor, never gets up: alarm at the configured time",
+   "fall_t": 3.0,
+   "expect_alarm": true,
+   "timer": "normal",
+   "expected_alarm_t": 63.0,
+   "expect_states": [
+    "CHECK_IN",
+    "PRE_ALARM",
+    "ALARM"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_recover_10s": {
+   "description": "falls and is up again within about 10 s: no alarm",
+   "fall_t": 3.0,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [
+    "RECOVERED"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_recover_40s": {
+   "description": "gets up after 40 s: check-in and pre-alarm warnings, no alarm",
+   "fall_t": 3.0,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [
+    "CHECK_IN",
+    "PRE_ALARM",
+    "RECOVERED"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_wave_cancel": {
+   "description": "falls, then waves both arms above the head: cancelled, no alarm",
+   "fall_t": 3.0,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [
+    "CHECK_IN",
+    "CANCELLED_BY_USER"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_no_movement": {
+   "description": "falls and lies motionless: earlier alarm (possible injury indicator)",
+   "fall_t": 3.0,
+   "expect_alarm": true,
+   "timer": "urgent",
+   "expected_alarm_t": 33.0,
+   "expect_states": [
+    "ALARM"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_clutch_chest": {
+   "description": "falls, hand held to the chest: earlier alarm (possible injury indicator)",
+   "fall_t": 3.0,
+   "expect_alarm": true,
+   "timer": "urgent",
+   "expected_alarm_t": 33.0,
+   "expect_states": [
+    "ALARM"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "fall_out_of_frame": {
+   "description": "falls and crawls out of view: person lost, countdown continues, alarm",
+   "fall_t": 3.0,
+   "expect_alarm": true,
+   "timer": "urgent",
+   "expected_alarm_t": 33.0,
+   "expect_states": [
+    "PERSON_LOST",
+    "ALARM"
+   ],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "neg_sit_quick": {
+   "description": "sits down quickly on a chair",
+   "fall_t": null,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "neg_bend_pick_up": {
+   "description": "bends to pick something up",
+   "fall_t": null,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "neg_slow_lie_down": {
+   "description": "lies down slowly on purpose",
+   "fall_t": null,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "neg_quick_stumble": {
+   "description": "stumbles and recovers at once",
+   "fall_t": null,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  },
+  "neg_leave_upright": {
+   "description": "walks out of the room upright",
+   "fall_t": null,
+   "expect_alarm": false,
+   "timer": null,
+   "expected_alarm_t": null,
+   "expect_states": [],
+   "note": "expected_alarm_t uses configs/safety.yaml at generation time"
+  }
+ }
+}

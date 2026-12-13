@@ -1,0 +1,30 @@
+# Versions resolved and tested on Python 3.12 (Windows 11, CPU) - see docs/PROGRESS.md.
+# Install CPU PyTorch first:
+#   pip install --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 torchvision==0.29.2
+# then: pip install -r requirements.txt
+ultralytics==8.4.228
+opencv-python-headless==5.1.0.95
+mediapipe==1.3.0
+numpy==2.5.4
+scikit-learn==1.9.1
+joblib==1.6.0
+PyYAML==6.0.4
+pydantic==2.14.4
+pillow==13.0.0
+matplotlib==3.11.2
+pandas==3.1.2
+imageio==2.38.2
+imageio-ffmpeg==0.8.2
+fastapi==0.165.2
+uvicorn==0.55.0
+python-multipart==0.0.34
+httpx==0.29.0
+streamlit==1.68.0
+pyttsx3==2.99
+gTTS==2.5.4
+anthropic==2.17.0
+huggingface_hub==1.16.1
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
+# Optional local VLM backend (vlm.backends: [local_hf]):  pip install transformers accelerate

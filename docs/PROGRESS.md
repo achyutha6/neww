@@ -1,0 +1,299 @@
+# Progress log
+
+Flagship scenario: **making tea** (applied from Phase 1 onward; see docs/PLAN.md).
+Environment: Windows 11, Python 3.12.10, CPU only (no CUDA), no git, no Docker, no system
+ffmpeg (H.264 comes from imageio-ffmpeg). All numbers below were produced by the commands
+shown; **every activity/task number is SYNTHETIC** (simulated tea sessions with simulated
+perception) because no real labelled clips exist yet.
+
+## Phase 1: setup, architecture, schemas — done
+- Built: src-layout package `hbu`, `pyproject.toml`, pinned `requirements.txt`, `CLAUDE.md`,
+  typed config (`configs/default.yaml` → `hbu/config.py`, `HBU_SECTION__KEY` env overrides),
+  `schemas.py`, video I/O (resampling, resize, folder/webcam/file, H.264 writer with mp4v
+  fallback), logging (plain/JSON), stage timer, `Pipeline` with stage ABCs, `run_video.py`.
+- Tea-scene simulator `hbu/synthetic/` (scripted sessions, 5 variants: normal, skip_step,
+  out_of_order, no_sugar, rushed; seeded randomisation of layout/timing/stir radius) and
+  renderer; `scripts/make_synthetic_video.py` writes `data/samples/tea_<variant>.mp4` +
+  `.gt.json`. Replaces the "moving rectangles" video of the original plan.
+- Run: `python scripts/make_synthetic_video.py` then
+  `python scripts/run_video.py --source data/samples/tea_normal.mp4`.
+- Not done: no real royalty-free sample video was downloaded (slow network, and the
+  synthetic scene covers the demo); `docs/RECORDING_GUIDE.md` describes recording real ones.
+
+## Phase 2: detection, tracking, hand pose — done
+- YOLOv8n + ByteTrack wrapper (`model.track(persist=True)`), optional YOLO-World behind
+  `detector.open_vocab.enabled`, editable label vocabulary (bottle/vase → kettle, bowl →
+  container), `TrackManager` (history, velocity, normalised speed, ghost persistence,
+  fallback IoU tracker, stride extrapolation), MediaPipe hands, geometric pose labels
+  (open/fist/pinch/point), hand→person association, optional YOLOv8-pose, synthetic
+  perception stage, auto mode (synthetic when a sidecar exists), overlay.
+- Installed MediaPipe is **1.3.0, which has no legacy `mp.solutions`**; the Tasks
+  `HandLandmarker` (VIDEO mode) is used, with the model downloaded to `models/`.
+- Hands with no detected person are kept as `FrameContext.free_hands`. They were silently
+  dropped before; this matters for close-up/egocentric video.
+- Verified: `pytest -m slow` (real YOLOv8n detects persons with track IDs on
+  `ultralytics/assets/bus.jpg`; MediaPipe Tasks runs) — 2 passed.
+
+## Phase 3: interaction analysis — done
+- Spatial relations, HOI scoring (fingertip contact, grasp-point fit, pose, overlap, motion
+  coupling; one held object per hand), YAML "using" cues (kettle above cup, spoon in cup,
+  cup near face), motion features incl. autocorrelation periodicity + circularity
+  (stirring), hysteresis `InteractionTracker` with start/change/end events, overlay lines.
+- `python scripts/debug_interactions.py --synthetic normal` gives the kettle timeline
+  near → touching → holding → using (pouring) → holding → touching → near → ended, with no flicker.
+- Limitations: 2-D image geometry only (no depth: a hand in front of an object looks like
+  contact); occlusion is handled only by ghost tracks.
+
+## Phase 4: activity recognition — done
+- `configs/activities.yaml`: pouring, adding_ingredient, stirring, drinking,
+  picking_up_object, placing_object, idle (cues, evidence strings, phrases).
+- Window features (fixed named vector), rule engine with evidence, RandomForest classifier,
+  hybrid fusion + minimum-duration smoothing → `ActivityEvent` segments.
+- `python scripts/build_dataset.py`: 11,577 training windows from 100 simulated sessions
+  (20 seeds × 5 variants), 3,072 held-out test windows (30 sessions); 0 real windows.
+- `python scripts/train_classifier.py`: grouped 5-fold CV (by session) accuracy 0.985,
+  macro-F1 0.985 — **SYNTHETIC**; the simulator is clean and consistent, so this says
+  little about real video.
+- Fixed: `WindowDataset.load` re-decompressed the whole `.npz` for every row (out of memory).
+
+## Phase 5: VLM + adaptive prompts — done
+- Backends: Anthropic (Claude `claude-opus-5-5`, effort low, server-side refusal fallback,
+  typed error handling; SDK 2.17.0), local SmolVLM (transformers, optional install), Mock;
+  fallback chain. Keyframe buffer (Laplacian sharpness + near-duplicate rejection), trigger
+  policy (interaction/activity change, low confidence, refresh, cooldown, or every-N
+  baseline), adaptive prompt builder (relevant entities, prioritised facts, 5 templates incl.
+  tea `task_step_check`, token budget, static baseline), async engine with cache, JSON
+  parsing, fusion, proxy-name confirmation, `vlm_log.jsonl`.
+- The mock never raises confidence or confirms names (it cannot see the image).
+- Fixed: the Anthropic availability check imported the SDK before looking for a key,
+  adding ~5–12 s to the first call on this machine.
+- `python scripts/compare_prompts.py`: adaptive 13 calls, ~395 approx tokens per prompt; static
+  13 calls, ~117 tokens. Only the mock answered, so no VLM accuracy is claimed.
+- Not done: no real VLM was run (no `ANTHROPIC_API_KEY`; SmolVLM not downloaded at this
+  connection speed). The code paths are unit-tested with fakes.
+
+## Phase 6: assistive feedback + tea guidance — done
+- `configs/tasks/make_tea.yaml` (+ brush_teeth, take_medicine_reminder), task state
+  machine (activity, transfer, relation and alt evidence; missed / out-of-order /
+  done-late / optional), object guidance ("The spoon is on your left", viewpoint-aware),
+  safety rules (hot kettle/cup moved fast, sharp objects, hot item left behind), feedback
+  manager (priority, cooldown with preemption, de-duplication, quiet mode, verbosity), TTS
+  chain pyttsx3 → gTTS → silent (non-blocking, to files), describer, caption bar + live
+  checklist overlay, strings per language.
+- Demo `python scripts/run_video.py --source data/samples/tea_normal.mp4` (synthetic
+  perception, mock VLM, CPU): 580 frames at 18.8 FPS incl. overlay and H.264 writing (earlier
+  runs on the same laptop measured 25–31 FPS; it varies with load); all 5 steps done in order;
+  9 messages, each with a pyttsx3 WAV; 0 duplicates; 6 distinct messages held back by the
+  cooldown and 1 by the descriptive rate limit.
+- After the Phase 7 evaluation, activity-proven steps complete when the activity *ends*
+  ("Done: pouring water" at 9.3 s, after pouring) instead of mid-activity. A correction and the
+  finish message at the end of a routine are now one message.
+- Variants: skip_step reports "It looks like you skipped: stirring."; out_of_order gives the
+  correction at 6.1 s and later marks pour done_late; rushed raises the hot-kettle alert at 3.5 s.
+- Fixed: "serve" (putting the cup down) was matched when the *spoon* was put down near the
+  cup; object evidence now counts only held objects.
+
+## Phase 7: app, evaluation, docs — done
+- FastAPI (`/analyze/video`, `/analyze/sample`, `/jobs/*`, `/health`, `/version`,
+  `WS /stream`) and Streamlit UI (Upload, Live Webcam snapshot, Task Mode with Make Tea
+  default and the checklist beside the video plus a time slider, Settings, Results).
+- Verified live: uvicorn `/health` + `/version` OK; an `/analyze/sample?variant=out_of_order`
+  job finished with issues [out_of_order, done_late] and a 2.3 MB annotated video;
+  Streamlit `/_stcore/health` ok; headless AppTest ran the sample analysis in the UI with
+  no errors and the checklist complete.
+- Evaluation `python scripts/evaluate.py` (SYNTHETIC; full tables in docs/EVALUATION.md):
+  per-frame activity accuracy rules 0.631 / classifier 0.932 / hybrid 0.914 (0.731 without
+  centre alignment) on 25 held-out sessions; tea step detection 115/115, 0 false completions,
+  skipped and out-of-order steps detected in 5/5 sessions each; feedback recall 0.667 /
+  precision 0.667 on the fully annotated session, no repeats; 20.17 vs 46.55 VLM calls/min
+  (event-triggered vs 1 Hz); real perception 223 ms/frame on CPU. VLM answer accuracy: not
+  measured (mock only). Real clips: none.
+- Fixes from the evaluation: centre-aligned segments, step completion at activity end,
+  combined final message, warm-up excluded from latency timing, the suppression count counts each
+  message once, precision reported only for the fully annotated session.
+- Docs: README, ARCHITECTURE, EVALUATION, RECORDING_GUIDE, user_study_template, PAPER_DRAFT
+  (citations marked [VERIFY]), DEPLOYMENT; figures in docs/figures/. CI: `.github/workflows/ci.yml`
+  (ruff + fast tests + coverage); not executed on GitHub (no git here), same commands pass locally.
+- Tests: 92 fast tests pass (`python -m pytest -q`, 86 % line coverage), 2 slow real-model tests
+  pass (`-m slow`), `ruff check .` clean.
+- Limitations: see docs/EVALUATION.md (synthetic-only, no real VLM, untuned fusion, 2-D
+  geometry, load-dependent speed).
+
+## Local run on Windows — done (2026-12-06)
+- Built: `run_local.ps1` / `run_local.bat`, which start FastAPI (127.0.0.1:8000) and Streamlit
+  (localhost:8501) in the background, wait for both health checks and open the browser.
+  `stop_local.ps1` / `stop_local.bat` stop them. Also added `.env.example`; `.env` and
+  `.env.*` are ignored by git and Docker.
+- Launcher behaviour:
+  - It drops `HF_TOKEN`; nothing is deployed.
+  - The VLM is the offline mock unless `ANTHROPIC_API_KEY` is set. Key values are never printed.
+  - Logs go to `outputs\logs\`.
+- OpenCV conflict fixed: `opencv-python`, `opencv-contrib-python` and `-headless` were all
+  installed into the same `cv2` folder. Only headless is kept now; the same cleanup was added
+  to the Dockerfile, CI and the README setup.
+- Verified locally:
+  - The API: `/health`, `/version`, sample jobs (normal: all 5 steps; skip_step: missed stirring).
+  - Video upload with real perception: 167 s for 614 frames.
+  - Audio and video downloads, and `WS /stream` (30/30 frames).
+  - The UI driven headlessly with AppTest, both in-process and against the live API: Task Mode checklist, Results tab with audio and VLM prompts.
+  - Webcam index 0 via `run_video.py --source 0`: 2.2–3.2 FPS end to end.
+  - 96 fast tests and 2 slow tests pass; ruff is clean.
+- Fixed:
+  - **Webcam timestamps.** The webcam reported FPS -1, so frame timestamps were negative
+    (0, -1, -2 s …) and the MP4 used fps -1. Live sources now get wall-clock timestamps and
+    time-based throttling.
+  - **Stray `None` in the UI.** Streamlit "magic" rendered `None` after every analysis.
+  - **Synthetic samples through the API.** In API mode the UI uploaded them without their
+    ground-truth sidecar, so they ran on real perception. They now use `/analyze/sample`.
+  - **Remote Results tab.** Audio and the VLM log are now downloaded; added `GET /jobs/{id}/vlm_log`.
+  - **Missing full stops.** Spoken sentences now always end with punctuation.
+  - **Launcher hang.** The launcher hung when its output was piped; the services no longer inherit its handles.
+- Not verified: clicking through the UI in a real browser (it was driven with Streamlit's
+  AppTest on the same script); the browser-camera snapshot tab (needs a browser and camera
+  permission); audible playback (WAV files were produced and served).
+- Limitation: activity windows are counted in frames (20 frames at an assumed 15 fps). Live
+  processing runs at about 2–4 FPS, so a live window covers about 5–10 s instead of about 1.3 s.
+
+## Take-medicine scenario — done (2026-12-07)
+- Built: routine `configs/tasks/take_medicine_reminder.yaml` (pour water from a jug → take one
+  pill → drink), simulator `hbu/synthetic/medicine_scenario.py` (variants normal, forgot_pill,
+  double_dose; jug and pill bottle carry COCO labels vase/bottle), activity `taking_pill`
+  (feature `hand_near_face`: an empty hand at the face), objects `jug` and `pill_bottle`.
+  Generic routine features:
+  - `object_overrides`: per-routine label mapping, so `bottle` means pill bottle only while this routine runs;
+  - `repeat_message`: a second-dose safety alert, also after the routine has finished;
+  - `finish_with_issues_message`: no "Medicine taken. Well done." after a missed pill or a second dose.
+- Integration: samples `data/samples/medicine_*.mp4`; UI sample list (switches Task Mode to the
+  medicine routine); `POST /analyze/sample?scenario=medicine&variant=...`; `run_video.py` picks
+  the routine from a sample's sidecar. Spoken names use spaces ("pill bottle").
+- Run: `python scripts/run_video.py --source data/samples/medicine_double_dose.mp4`, or the UI
+  "Synthetic session → medicine double dose".
+- Classifier retrained on tea + medicine: 16,359 windows from 160 sessions, grouped CV macro-F1
+  0.985 (SYNTHETIC).
+- Evaluation (`python scripts/evaluate.py`, 2026-12-07 18:51, SYNTHETIC; section G of
+  docs/EVALUATION.md):
+  - Medicine per-frame accuracy: rules 0.674, classifier 0.939, hybrid 0.940.
+  - Steps detected 40/40, 0 false completions, 0 false issues.
+  - Forgotten pill detected in 5/5 sessions; second dose alerted in 5/5, 1.6–1.9 s after the pill reached the mouth.
+  - Tea after retraining: hybrid 0.914 (unchanged), classifier 0.929 (was 0.932), steps 115/115.
+- Fixed while building it: the repeat guard first required 2 s between completion and a new
+  segment, which missed the double dose in a rule-only check; it is now 1 s. A test
+  covers a flickering label.
+- Tests: 111 fast (15 new in `tests/test_medicine.py`, incl. end-to-end pipeline runs on all three
+  sessions) + 2 slow pass; ruff clean. Verified live:
+  - All three medicine samples through the running API (correct steps, correction, safety alert, audio).
+  - The UI driven headlessly with AppTest (routine switched to Take medicine, checklist, warning).
+  - The annotated video (labels "jug? (vase)", "pill bottle? (bottle)", medicine checklist).
+- Limitations:
+  - No real medicine clips.
+  - Other hand-to-mouth gestures could look like taking a pill.
+  - A water bottle reads as the pill bottle with COCO.
+  - The alert comes after the second pill reaches the mouth.
+  - `brush_teeth` is still an unsimulated example routine.
+
+## Phase 8: deployment — prepared, waiting for the Hugging Face token
+- Built: `Dockerfile` (python:3.12-slim, because the pinned numpy/pandas need ≥ 3.11; CPU torch,
+  libgl/ffmpeg/espeak-ng, non-root uid 1000, healthcheck, demo assets baked at build time),
+  `.dockerignore`, `docker-compose.yml`, `deploy/start.sh` (FastAPI :8000 + Streamlit :7860),
+  `deploy/huggingface/` (Space card with `sdk: docker`, `deploy.py`, `deploy.sh`), `render.yaml`,
+  `deploy/nginx.conf`, `.gitattributes` (LF for shell scripts), docs/DEPLOYMENT.md.
+- Validated without Docker (not installed here): every build step run natively
+  (`make_synthetic_video.py`, `build_dataset.py --no-real`, `train_classifier.py`,
+  `prefetch_models.py` fetched both weight files); both services started with the same flags
+  as `start.sh`; scripts have LF endings; secret scan of the repository found no keys.
+  `start.sh` itself was not run (no bash on this machine). The real image build happens on
+  Hugging Face.
+- Remaining: run `deploy/huggingface/deploy.py` with an HF write token, wait for the build,
+  then a smoke test against the public URL.
+
+## Fall monitoring, stage 1/4: pose + fall state machine — done (2026-12-11)
+- `hbu/pose/`: `PoseEstimator` (YOLOv8n-pose with track ids; `MockPoseEstimator`), COCO-17 geometry, time-based features (torso angle, body-centre drop, drop speed, keypoint motion, horizontal speed; in body heights, real-time seconds). Weights: `scripts/prefetch_models.py` -> `models/yolov8n-pose.pt`.
+- `hbu/safety/`: per-person `FallMonitor`: MONITORING -> POSSIBLE_FALL -> CONFIRMED_DOWN -> CHECK_IN 10 s -> PRE_ALARM 30 s -> ALARM 60 s; RECOVERED (3 s stable upright), CANCELLED_BY_USER (re-checks after 120 s still down), PERSON_LOST (countdown continues). Thresholds: `configs/safety.yaml`.
+- Possible injury indicators (no movement, repeated failed rises, hand at head/chest/hip, crawling, no response) halve the countdown; wording never claims a diagnosis.
+- `hbu/synthetic/skeleton.py`: 14 SYNTHETIC skeleton scenarios (8 falls, 6 hard negatives: stumble, chair, lying down slowly, bending, kneeling, walking out).
+- Tests: `tests/test_fall.py` + `tests/test_pose.py` (47, fake clock, each scenario at 3 and 15 fps). Every hard negative gives no alarm; all falls escalate as specified. Full fast suite: 158 passed.
+- Fixed: the drop speed was measured from the oldest sample in the window (about 3x too slow); it now starts where the drop began.
+- Limitations: SYNTHETIC only; a 2-D view (falls toward the camera are foreshortened); the person must be seen standing first; a fast deliberate lie-down looks like a fall; at 3 fps a 0.5 s stumble can be missed entirely.
+- Not wired into the pipeline, UI or alarm outputs yet (stage 2).
+
+## Fall monitoring, stage 2/4: live monitor, alarm, email alerts — done (2026-12-11)
+- `scripts/live_monitor.py` + `run_live.bat`: webcam 0 (DirectShow), capture + processing threads, newest frame only (dropped frames counted), auto-reconnect with backoff, too-dark/blocked warnings, pose-model warm-up; `--source file.mp4|synthetic:<scenario> --time-scale N` (clock acceleration, logged and shown everywhere); `--test-email`. Ultralytics runs with `YOLO_OFFLINE=1` (no online checks or analytics).
+- API: `/live/start|stop|status|cancel|test-alarm|stream` (MJPEG), `/live/page`, `/live/siren.wav`, `/alerts/test-email`. UI tab "Live Monitor" (stream, big state and countdown, I am OK, test alarm, test email, event log); other tabs unchanged.
+- Alarm (`hbu/live/alarm.py`): spoken check-in/warning (offline pyttsx3; browser speech optional), red banner, siren made in code (`hbu/alerts/siren.py`, winsound + browser), repeats until cancel/recovery, `siren_max_s`. Cancel: button, key `c`/Space (console and browser), both arms raised for 2 s.
+- Email (`hbu/alerts/email_sink.py`): SMTP STARTTLS/SSL, settings only from `.env`, several recipients; ALARM email with snapshot, "still down" every N min, "resolved"; one escalation per incident; disk outbox (no addresses stored), retry with backoff, worker thread (never blocks the alarm); clear wrong-credential message. JSONL log `outputs/alerts/alerts.jsonl` always on.
+- Tests: `tests/test_live.py` (26) + `tests/test_alerts.py` (17), fake camera/clock + local fake SMTP server; full fast suite 201 passed; ruff clean.
+- Demo: `run_live.bat --source synthetic:fall_still --time-scale 10` -> ALARM, 1 alert, snapshot (SYNTHETIC). Real webcam: 8.3 fps at 120 ms/frame, 1 person tracked (no fall performed).
+- Limitations: no real email sent (no SMTP settings in .env yet); first start loads the pose model (~20-30 s); 2-D pose only; browser sound needs one click ("Enable sound").
+
+## Fall monitoring, stage 3/4: body actions, samples, evaluation, stability — done (2026-12-11)
+- `hbu/pose/actions.py`: standing/sitting/walking/lying_down/waving/bending/falling from rules + RandomForest (`scripts/train_body_actions.py`, SYNTHETIC skeletons) -> `ActivityEvent(domain="body")`; hand-object events keep `domain="hand_object"`. Shown per person in the live overlay, `/live/status` and the UI.
+- Changed: "no response to the check-in" now also needs no visible movement (`respond_speed`), so a moving person alarms at the configured 60 s; gesture cancel uses each wrist vs its own shoulder, tolerating 0.5 s dropouts.
+- `data/samples/falls/*.json` (12 SYNTHETIC scenarios with ground truth; `scripts/make_fall_samples.py`), playable with `run_live.bat --source <json> --time-scale 10`.
+- `evaluate.py` section H (`--falls-only`), SYNTHETIC: alarm precision 1.0 / recall 1.0 (120 runs), delay vs timer 0.37 s mean, 0/50 false alarms on hard negatives, body-action accuracy rules 0.920 / classifier 0.988 / hybrid 0.986. Scripted scenarios: matches the specification, not real-world accuracy. Real clips: `data/labeled/falls/` (none yet), guide in docs/FALL_RECORDING_GUIDE.md.
+- Stability (REAL camera 0, 5 min unattended, `scripts/stability_test.py`): 9.86 fps mean (cap 10), min 9.4; CPU 80 % of 8 cores; memory 514.5 -> 515.9 MB (+1.4 MB).
+- README section "Fall monitor (live)". Tests: 224 fast pass; ruff clean.
+
+## Fall monitoring, stage 4/4: one-click Windows installer — done (2026-12-11)
+- `scripts/build_installer.ps1` -> `dist/HBU_Setup.exe` (IExpress: no Inno Setup / 7-Zip here) + `dist/HBU_Portable.zip` ("Start HBU Monitor.bat"), 481.6 / 481.8 MB, SHA-256 in `dist/SHA256SUMS.txt`. Payload: app, models, Python 3.12 runtime, offline wheelhouse = exact lock of the tested .venv (`installer/requirements-lock.txt`, CPU torch, headless OpenCV). The build downloads wheels once; the install never does.
+- `installer/install.ps1`: per-user `%LOCALAPPDATA%\HBU`, venv `--no-index --no-deps`, import check + `scripts/self_check.py`, Desktop/Start Menu shortcuts, Apps & features entry, logs; repair keeps .env, `configs/*.local.*`, logs, outputs (changed configs backed up). `uninstall.ps1` asks before deleting logs/alert history/settings.
+- `hbu.app.launcher` (watchdog, 127.0.0.1, Streamlit stats off, YOLO_OFFLINE), `client_ui.py` (Live Monitor, 5-step wizard: camera preview + whole-body check, speakers, name/room/timers, email + test email, system check + auto-start), `system_check.py` (pose FPS -> imgsz/frame rate, light/blocked, mute/volume, sleep, camera privacy), `/setup/*` API. User settings live in `configs/safety.local.yaml`.
+- Docs: `docs/client/` QUICK_START (SmartScreen), CAMERA_PLACEMENT, USER_GUIDE, TROUBLESHOOTING, PRIVACY_AND_CONSENT, LIMITATIONS, ACCEPTANCE_TEST, LICENSES (Ultralytics AGPL-3.0); THIRD_PARTY_LICENSES.md generated from metadata. `dist/HBU_Sandbox.wsb` (no network).
+- `scripts/verify_installer.ps1`: 19/19 PASS (silent install 2.8 min with dead proxy + --no-index, repair, test email + accelerated fall demo vs `scripts/fake_smtp_server.py`, launcher 127.0.0.1 + watchdog restart, clean uninstall). Tests: 238 fast pass; ruff clean.
+- Fixed: PS 5.1 treated native stderr as errors; bootstrap did not forward options; `setup.cmd` needs `.\` when NoDefaultCurrentDirectoryInExePath is set. A debug run accidentally did one default install into the real %LOCALAPPDATA%\HBU; it was removed with its uninstaller.
+- Not verified: other PCs/Windows 10, other webcams, the Windows Sandbox run, antivirus/SmartScreen behaviour, real SMTP providers, the interactive double-click path (only /Q mode).
+
+## Merge: tea / brush teeth / take medicine + fall monitor in one project, one camera — 2026-12-11
+- Compared with `hbu-assistive1`: nothing only-old, 130 identical, 15 newer here (docs/MERGE_NOTES.md); backups `..\hbu-current-before-merge.zip`, `..\hbu-old-before-merge.zip`, originals of every changed file in `archive\merge_backup\current\`.
+- Added brush-teeth simulation + `brushing_teeth` activity + samples, retrained the activity classifier (SYNTHETIC CV 0.983); `hbu/live/task_lane.py`: the three routines on the fall monitor's frames (shared pose, scaled windows, 5 fps, detection every 2nd frame), paused during any fall episode; `/task/*` API.
+- New client dashboard (`client_ui.py` + `dashboard.py`, 6 lazy tabs, WCAG AA palette, screenshots `docs/figures/ui_*.png` via headless Edge); launcher keeps the VLM offline; ports configurable.
+- Step 0: interrupted verifications were console windows (Windows Terminal) being closed; verify now runs windowless.
+- evaluate.py A-K (SYNTHETIC except K): fall P/R 1.0, 0/50 hard-negative alarms; brush hybrid 0.957, skipped step 5/5; tea hybrid 0.904; task lane needs ~4-5 fps for tea.
+- Live (REAL, this laptop): camera run 5 min fall lane 4.56 fps (min 3.59), task lane 1.22 fps (backs off), memory +12.5 MB; video benchmark fall 7.9 -> 4.4 fps with tasks.
+- Tests: 288 fast + 3 slow pass; ruff clean. Installer rebuilt; verification result in dist/verify_report.txt.
+- Limits: live tea guidance too slow on this laptop; all accuracy SYNTHETIC; no real falls or routine clips.
+
+## Task-lane tuning, licence, email, folder cleanup: 2026-12-11 (evening)
+- Detection and hand intervals in real time (`perception.detect_interval_s`, `hands.interval_s`). The simulated perception now honours them, so their accuracy cost could be measured: evaluate.py section L (SYNTHETIC).
+- Finding: the earlier "detect every 2nd lane frame" (0.4 s) misses stirring (tea 12/15). The lane now detects on every lane frame.
+- Per-routine rate cap `tasks.routine_fps`: brush and medicine at 2 fps (still 9/9 and 6/6 correct), tea at 5. Optional `max_cpu_share` cap, off by default (dropping frames costs accuracy). Trade-off table: docs/ARCHITECTURE.md.
+- REAL, this laptop (another HBU in the background): fall lane 4.9 fps with tea and 7.7 fps with medicine; tea at detector 320 px: 4.05 task fps (real spoon accuracy untested).
+- The fall lane is never paused or throttled for routines. New test: alarm time identical while a slow threaded routine runs.
+- Licence decision (academic, AGPL-3.0 kept) in docs/client/LICENSES.md. Gmail app-password steps in CAREGIVER_GUIDE.
+- `hbu-assistive\hbu-assistive` (old configs, caches, a 1.1 GB .venv, no source) moved to `archive\nested_hbu-assistive` (32,802 files, nothing deleted).
+## Behaviour layer from the project abstract: 2026-12-12
+- New `hbu/live/behaviour.py`: activities in context (`using_phone`, `working_at_computer`, `reading`) from a 3 s object scan (YOLOv8n 320 px, ~33 ms); time patterns (sitting, computer, phone, stillness); smart reminders (45 / 50 / 30 min, quiet hours, never during routines or fall checks); prolonged inactivity check (30 min) with caregiver note and optional email (queued after fall emails).
+- Daily activity records (`outputs/records`, labels and durations only, live camera only) and the note "less active than usual" (against at least 3 previous days).
+- API `/behaviour/status`, `/behaviour/history`; UI: Behaviour card, Activity chip, new History tab (stacked chart plus table).
+- Fix found by the tests: stillness now measured as the largest displacement in 2 s, so back-and-forth movement counts.
+- Benchmark (REAL, this laptop): fall lane alone 8.7 fps with the scan on (8.6-9.1 before); memory +50 MB.
+- docs/REQUIREMENTS_TRACE.md maps every point of the abstract to its code, evidence and limits. Tests: 308 fast pass.
+
+## Email removed (owner's decision): 2026-12-12
+- The alarm is local only: siren, voice, red screen; alert log `outputs/alerts/alerts.jsonl` plus one snapshot per alarm. Nobody outside the room is contacted.
+- Deleted `src/hbu/alerts/email_sink.py` and `scripts/fake_smtp_server.py`. Removed the Setup "Email" step (now 4 steps), the "Send test email" buttons, the email health chip, `POST /alerts/test-email`, `live_monitor.py --test-email`, the email helpers in `settings_store.py` and the SMTP keys in `.env.example`.
+- Every changed or deleted file was first copied to `archive/merge_backup/email_removal/`. Old `alerts.email/retry/timeout` keys are still accepted (ignored), so older `safety.local.yaml` files load.
+- The behaviour inactivity note is shown on the dashboard only. `verify_installer.ps1` now checks the alert log, the snapshot and that no outbox exists, instead of the fake SMTP server.
+- Docs updated (README, ARCHITECTURE, REQUIREMENTS_TRACE, paper and abstract, all client guides). The existing `.env` files were not touched (they may still contain SMTP lines, now unused).
+- Tests: 294 fast pass (16 email-only tests removed, 2 added); ruff clean.
+
+## IEEE paper and alarm wording: 2026-12-13
+- `paper/ieee/`: IEEEtran conference paper (`main.tex`, `refs.bib` with 26 checked references, `figures/`), TikZ architecture and fall state machine, pgfplots charts from the evaluation output, 4 tables; `paper/HBU_IEEE_paper_overleaf.zip` for Overleaf. Not compiled locally (no LaTeX installed); checked statically.
+- Fix: after the email removal the alarm still said "Help has been alerted" / "I will call for help"; now "Alarm sounding. Get help now, or press I AM OK" and "I will sound the alarm in N seconds" (dashboard, voice, banner). Originals in `archive/merge_backup/alarm_wording/`. 294 tests pass.
+- `scripts/ui_screenshots.py` also captures the behaviour card and the History tab (stub data). The installed HBU still has the old alarm wording until the installer is rebuilt and re-run.
+
+## Reinstall with corrected alarm wording; paper reframed: 2026-12-13
+- A third false message was found in the alarm snapshot banner ("help is being alerted"); now "someone needs to help now" (originals in archive/merge_backup/alarm_wording/*.v2).
+- verify_installer.ps1: the demo check now requires exactly one alarm and one incident in the alert log (a slow PC can legitimately reach the 10-minute "still down" reminder during the accelerated demo).
+- Installer rebuilt 12:39 (SHA-256 in dist/SHA256SUMS.txt), every verification check passed (shortcuts skipped: real install present), reinstalled 13:34. Installed app: camera monitoring, 3 routines, behaviour layer, no email code, route or settings; fall demo through the installed code gives ALARM, one alert-log entry and one snapshot.
+- Paper (paper/ieee) reframed around human behaviour understanding; routines named beverage preparation, medication intake and oral hygiene.
+
+## React client replaces the Streamlit dashboard: 2026-12-13
+- `frontend/` (React 19 + TypeScript + Vite, no UI framework; ~84 kB gzipped) built into `src/hbu/app/web`, served by the API at `/app/` (`/` redirects). Seven tabs: Live monitor, Routines, History, Video analysis, Setup, System check, Help. Inline SVG icons, WCAG AA status colours, Space = I am OK.
+- New `hbu/app/client_api.py`: `/settings` (GET/POST, timer validation), `/setup/finish`, `/samples`, `/guides`. Launcher starts only the API and opens `http://localhost:8000/app/`; installer, verify script and docs updated. The Streamlit code stays for developers but is no longer launched.
+- Tests: 299 Python (5 new for the client API and serving), 16 Vitest (status logic; run from an upper-case `C:\` path). Screenshots `docs/figures/ui_*.png` from the real client against a stub API; checked against the real API (all routes, sample analysis with results and annotated video).
+- Installer rebuilt 14:39 (SHA-256 in dist/SHA256SUMS.txt), every verification check passed (shortcuts skipped: real install present; new check: React client served at /app/), reinstalled 14:50. Installed app: camera monitoring, React client at http://localhost:8000/app/, no Streamlit process, no email.
+
+## Moving to another laptop: 2026-12-13
+- `START_HBU.cmd` (+ `scripts/start_hbu.ps1`): finds Python 3.12 (bundled runtime, py launcher, PATH; else winget), creates or repairs `.venv` (a copied, broken one is renamed), installs only missing packages from the lock file (offline from the bundled wheelhouse, else online; `--no-deps --no-compile` like the installer), checks models and the web client, starts the launcher on 8000/8100/8200.
+- `MAKE_TRANSFER_ZIP.cmd` (+ `scripts/make_transfer_zip.py`): `..\hbu-assistive-transfer.zip` (~510 MB) with wheelhouse and Python runtime; never `.env`, `*.local.*`, `outputs\`, `.venv`, `archive`, `build`, `dist`; aborts if a private file slipped in. Tests: `tests/test_transfer.py` (26).
+- Checked by unzipping into an empty folder: fresh offline setup 6.6 min, then the app started on 8100 with Setup first and the camera untouched, next to the running installation.

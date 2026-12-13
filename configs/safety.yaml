@@ -1,0 +1,149 @@
+# Fall monitoring: a person falls and does not get up -> alarm.
+# Every time is in seconds of REAL time (timestamps), never frame counts: a webcam
+# delivers 2-4 fps on a CPU laptop. Distances are in body heights (the person's
+# standing height), so they do not depend on the distance to the camera.
+# This is an assistive aid, not a medical device: it can miss falls and can raise false
+# alarms, needs the whole body in view, and needs the consent of anyone filmed.
+
+fall:
+  enabled: true
+  min_keypoint_conf: 0.3
+
+  posture:
+    upright_max_torso_deg: 30     # standing: torso within this of vertical ...
+    upright_max_drop: 0.15        # ... and body centre at most this far below its standing height
+    down_min_torso_deg: 55        # on the floor: torso this far from vertical ...
+    down_min_drop: 0.35           # ... and body centre at least this far below its standing height
+
+  detect:                         # MONITORING -> POSSIBLE_FALL
+    window_s: 1.5                 # the drop must happen within this time
+    min_drop: 0.30                # body heights
+    min_speed: 0.6                # body heights per second (lying down on purpose is slower)
+
+  confirm_s: 2.0                  # POSSIBLE_FALL -> CONFIRMED_DOWN if not upright again by then
+  recover_s: 3.0                  # stable upright this long -> RECOVERED (resets the timer)
+  lost_s: 2.0                     # not seen this long after a fall -> PERSON_LOST (timer keeps running)
+
+  timeline:                       # measured from the fall
+    check_in_s: 10                # CHECK_IN: "Are you OK?"
+    pre_alarm_s: 30               # PRE_ALARM: "I will sound the alarm unless you cancel"
+    alarm_s: 60                   # ALARM
+  urgent_factor: 0.5              # timeline x this when a possible injury indicator was seen
+  rearm_after_cancel_s: 120       # still on the floor this long after a cancel -> check in again
+
+  indicators:                     # possible injury indicators (observations, never a diagnosis)
+    still_speed: 0.08             # fastest keypoint below this (body heights / s) = no movement
+    no_movement_s: 8
+    failed_rises: 2               # attempts to get up that end on the floor again
+    clutch_radius: 0.12           # wrist this close to head / chest / hip ...
+    clutch_s: 3.0                 # ... for this long
+    crawl_speed: 0.10             # body centre moving along the floor (body heights / s) ...
+    crawl_s: 2.0                  # ... for this long
+    response_s: 15                # no cancel and no visible movement this long after CHECK_IN = no response
+    respond_speed: 0.15           # moving this fast (body heights / s) after CHECK_IN counts as a response
+
+# Live monitor (scripts/live_monitor.py, API /live/*, UI tab "Live Monitor").
+live:
+  camera_index: 0
+  camera_backend: dshow           # DirectShow on Windows (falls back to the default backend)
+  frame_width: 640
+  frame_height: 480
+  pose_imgsz: 416                 # YOLOv8n-pose input size (smaller = faster on a CPU)
+  max_process_fps: 10             # never process faster than this (saves CPU)
+  reconnect_min_s: 1.0            # camera lost -> reconnect with backoff ...
+  reconnect_max_s: 10.0           # ... up to this
+  stale_frame_s: 3.0              # no new frame this long -> "camera not delivering frames"
+  dark_mean: 35                   # mean grey level below this -> "too dark"
+  blocked_std: 8                  # grey-level spread below this -> "camera blocked or covered"
+  quality_every_s: 1.0
+  jpeg_quality: 70
+  stream_fps: 8
+  frozen_tick_s: 0.25             # video file finished: last frame held, clock keeps running
+  cancel_key: c                   # console key (live_monitor.py) and browser key that cancel
+  arms_up_s: 2.0                  # both arms raised this long = "I am OK"
+  arms_up_margin: 0.15            # wrists above the head by this x body size
+
+# What the person hears and sees.
+alarm:
+  speak: true                     # spoken check-in / warning (offline pyttsx3 voice)
+  server_sound: true              # play speech and siren on this computer (winsound)
+  siren_max_s: 300                # siren stops after this even if nobody cancels (alarm stays)
+  test_alarm_s: 6
+  snapshot: true                  # one annotated JPEG at ALARM (no video is ever saved)
+  messages:
+    check_in: "Are you OK? If you are OK, raise both arms or press I am OK."
+    pre_alarm: "I will sound the alarm in {seconds} seconds. Raise both arms or press I am OK to cancel."
+    alarm: "Alarm. Someone needs to help now. If you are fine, raise both arms or press I am OK."
+    recovered: "Good, you are up again."
+    cancelled: "OK. I have cancelled the alarm."
+
+# Behaviour layer (hbu/live/behaviour.py): context activities, time patterns, smart prompts,
+# daily activity records. Advisory only: it never delays, replaces or mutes a fall alarm.
+behaviour:
+  enabled: true
+  scan_interval_s: 3              # object scan (phone, laptop / keyboard / mouse, book) at most every 3 s
+  scan_imgsz: 320                 # small detector input: about 50-90 ms per scan on this laptop's CPU
+  scan_conf: 0.35
+  scan_classes: [cell phone, laptop, keyboard, mouse, book]
+  object_memory_s: 8              # a seen object counts this long (the scan is slow)
+  near_hand: 0.25                 # object within 0.25 body heights of a wrist (phone: or the face)
+  sit_break_min: 45               # "stand up and stretch" after 45 min sitting (0 = off)
+  work_break_min: 50              # "rest your eyes" after 50 min at a computer
+  phone_break_min: 30             # "short break" after 30 min on the phone
+  repeat_min: 20                  # same reminder again after 20 min if nothing changed
+  break_reset_s: 60               # standing or away 1 min ends a sitting stretch
+  context_gap_s: 120              # looking away 2 min ends a computer / phone stretch
+  still_speed: 0.08               # fastest keypoint below this (body heights / s) = not moving
+  motion_window_s: 2
+  inactivity_min: 30              # visible and not moving 30 min -> spoken "Are you OK?" (0 = off)
+  inactivity_response_s: 120      # still no movement 2 min later -> note on the dashboard
+  inactivity_at_night: false
+  quiet_hours: ["22:00", "07:00"] # no reminders or inactivity checks at night
+  speak: true
+  records_dir: outputs/records    # one JSON per day: minutes per activity, prompts; never images
+  save_every_s: 60
+  max_gap_s: 5                    # longer gaps between frames are not counted as activity time
+  baseline_days: 7                # "less active than usual" vs up to 7 previous days ...
+  min_baseline_days: 3            # ... needs at least 3 days with similar monitored time
+  min_monitored_h: 2
+  low_activity_ratio: 0.5         # active share below half the usual -> note on the dashboard
+  compare_from_hour: 12
+
+# Alert log. HBU sends no email: the alarm is the siren, the voice and the red screen on this PC.
+alerts:
+  person_name: "the person"       # used in the alert log
+  camera_name: "Living room"      # room / camera name in the alert log
+  reminder_min: 10                # "still down" log entry every N minutes while the alarm lasts
+  dir: outputs/alerts             # alerts.jsonl log and snapshots/ (one picture per alarm)
+
+# Body actions per person (standing, sitting, walking, lying_down, waving, bending, falling).
+# Rules + a small RandomForest trained on SYNTHETIC skeletons (scripts/train_body_actions.py);
+# without the model file the rules are used alone.
+actions:
+  enabled: true
+  model: models/body_action_clf.joblib
+  mode: hybrid                    # rules | classifier | hybrid
+  rule_weight: 0.5
+  smooth_s: 0.6                   # majority vote over this much real time
+
+# Live task assistant (Make tea, Brush teeth, Take medicine) on the SAME camera frames.
+# It runs in its own thread, never opens the camera, and pauses during any fall episode:
+# the fall alarm always has priority (it is never delayed, replaced or muted).
+tasks:
+  enabled: true
+  fps: 5                          # nominal task-lane rate (activity windows are scaled to it); stirring at
+                                  # 1-2 strokes/s needs >= 5 frames/s (SYNTHETIC check: docs/EVALUATION.md J)
+  routine_fps:                    # per-routine rate cap (overrides fps): less CPU where it is safe
+    brush_teeth: 2                #   correct at 2 fps in simulation (docs/EVALUATION.md L)
+    take_medicine_reminder: 2
+  detect_stride: 1                # object detection on every lane frame (used when detect_interval_s is 0)
+  detect_interval_s: 0            # > 0: detect at most every N s (real time), tracked in between. 0.4 s
+                                  #   already misses stirring in simulation (L): keep 0 unless CPU is short
+  hands_interval_s: 0             # hand landmarks at most every N s (0 = every lane frame; stirring needs it)
+  max_cpu_share: 1.0              # < 1: the task lane is busy at most this share of the time; frames are
+                                  #   then dropped below the nominal rate, which costs accuracy (L). 1.0 = off
+  imgsz: 416                      # object-detector input size in the live lane
+  vlm_backends: [mock]            # the optional VLM check: offline mock (add anthropic + a key on purpose only)
+  min_fall_fps: 4                 # if the fall lane drops below this, the task lane backs off
+  speak: true                     # spoken task guidance (never during a fall check-in or alarm)
+  max_messages: 20

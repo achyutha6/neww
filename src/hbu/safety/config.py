@@ -1,0 +1,221 @@
+"""Fall-monitor settings from ``configs/safety.yaml`` (validated; unknown keys are errors)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from hbu.config import Config, load_yaml
+
+
+class _S(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PostureCfg(_S):
+    upright_max_torso_deg: float = 30.0
+    upright_max_drop: float = 0.15
+    down_min_torso_deg: float = 55.0
+    down_min_drop: float = 0.35
+
+
+class DetectCfg(_S):
+    window_s: float = 1.5
+    min_drop: float = 0.30
+    min_speed: float = 0.6
+
+
+class TimelineCfg(_S):
+    check_in_s: float = 10.0
+    pre_alarm_s: float = 30.0
+    alarm_s: float = 60.0
+
+
+class IndicatorCfg(_S):
+    still_speed: float = 0.08
+    no_movement_s: float = 8.0
+    failed_rises: int = 2
+    clutch_radius: float = 0.12
+    clutch_s: float = 3.0
+    crawl_speed: float = 0.10
+    crawl_s: float = 2.0
+    response_s: float = 15.0
+    respond_speed: float = 0.15
+
+
+class FallCfg(_S):
+    enabled: bool = True
+    min_keypoint_conf: float = 0.3
+    posture: PostureCfg = Field(default_factory=PostureCfg)
+    detect: DetectCfg = Field(default_factory=DetectCfg)
+    confirm_s: float = 2.0
+    recover_s: float = 3.0
+    lost_s: float = 2.0
+    timeline: TimelineCfg = Field(default_factory=TimelineCfg)
+    urgent_factor: float = 0.5
+    rearm_after_cancel_s: float = 120.0
+    indicators: IndicatorCfg = Field(default_factory=IndicatorCfg)
+
+    def updated(self, overrides: dict) -> FallCfg:
+        from hbu.config import _deep_merge
+
+        return FallCfg.model_validate(_deep_merge(self.model_dump(), overrides))
+
+
+class LiveCfg(_S):
+    camera_index: int = 0
+    camera_backend: str = "dshow"
+    frame_width: int = 640
+    frame_height: int = 480
+    pose_imgsz: int = 416
+    max_process_fps: float = 10.0
+    reconnect_min_s: float = 1.0
+    reconnect_max_s: float = 10.0
+    stale_frame_s: float = 3.0
+    dark_mean: float = 35.0
+    blocked_std: float = 8.0
+    quality_every_s: float = 1.0
+    jpeg_quality: int = 70
+    stream_fps: float = 8.0
+    frozen_tick_s: float = 0.25
+    cancel_key: str = "c"
+    arms_up_s: float = 2.0
+    arms_up_margin: float = 0.15
+
+
+class AlarmMessages(_S):
+    check_in: str = "Are you OK? If you are OK, raise both arms or press I am OK."
+    pre_alarm: str = "I will sound the alarm in {seconds} seconds. Raise both arms or press I am OK to cancel."
+    alarm: str = "Alarm. Someone needs to help now. If you are fine, raise both arms or press I am OK."
+    recovered: str = "Good, you are up again."
+    cancelled: str = "OK. I have cancelled the alarm."
+
+
+class AlarmCfg(_S):
+    speak: bool = True
+    server_sound: bool = True
+    siren_max_s: float = 300.0
+    test_alarm_s: float = 6.0
+    snapshot: bool = True
+    messages: AlarmMessages = Field(default_factory=AlarmMessages)
+
+
+class AlertsCfg(_S):
+    person_name: str = "the person"
+    camera_name: str = "Living room"
+    reminder_min: float = 10.0  # "still down" entry in the alert log every N minutes while the alarm lasts
+    dir: str = "outputs/alerts"
+    # email was removed; these keys are still accepted (and ignored) so older settings files load
+    email: bool = False
+    retry_base_s: float = 5.0
+    retry_max_s: float = 300.0
+    timeout_s: float = 20.0
+
+
+class ActionsCfg(_S):
+    enabled: bool = True
+    model: str = "models/body_action_clf.joblib"
+    mode: str = "hybrid"  # rules | classifier | hybrid
+    rule_weight: float = 0.5
+    smooth_s: float = 0.6
+
+
+class TasksCfg(_S):
+    """Live task assistant (Make tea, Brush teeth, Take medicine) on the monitor's frames."""
+
+    enabled: bool = True
+    fps: float = 5.0  # nominal task-lane rate; the activity windows are scaled to it (stirring needs >= 5)
+    routine_fps: dict[str, float] = Field(  # per-routine rate cap (overrides fps): less CPU for slow routines
+        default_factory=lambda: {"brush_teeth": 2.0, "take_medicine_reminder": 2.0}
+    )
+    detect_stride: int = 1  # used only when detect_interval_s is 0: detection every n-th lane frame
+    detect_interval_s: float = 0.0  # > 0: object detection at most this often (real time), tracked between
+    hands_interval_s: float = 0.0  # hand landmarks at most this often (0 = every lane frame)
+    max_cpu_share: float = 1.0  # cap: the lane is busy at most this share of the time (1.0 = no cap)
+
+    def fps_for(self, routine: str | None) -> float:
+        return float(self.routine_fps.get(routine or "", self.fps))
+
+    imgsz: int = 416  # object-detector input size in the live lane (smaller = faster on a CPU)
+    vlm_backends: list[str] = Field(default_factory=lambda: ["mock"])  # offline unless changed on purpose
+    min_fall_fps: float = 4.0  # below this fall-lane rate the task lane backs off
+    speak: bool = True
+    max_messages: int = 20
+
+
+class BehaviourCfg(_S):
+    """Behaviour layer: context activities, sitting / screen / phone time, inactivity, records."""
+
+    enabled: bool = True
+    scan_interval_s: float = 3.0  # low-rate object scan (phone, computer, book)
+    scan_imgsz: int = 320
+    scan_conf: float = 0.35
+    scan_classes: list[str] = Field(default_factory=lambda: ["cell phone", "laptop", "keyboard", "mouse", "book"])
+    object_memory_s: float = 8.0  # a seen object counts this long (the scan is slow)
+    near_hand: float = 0.25  # object within this many body heights of a wrist (or the face, phone)
+    sit_break_min: float = 45.0  # 0 = off
+    work_break_min: float = 50.0
+    phone_break_min: float = 30.0
+    repeat_min: float = 20.0  # same reminder again after this if nothing changed
+    break_reset_s: float = 60.0  # standing / away this long ends a sitting stretch
+    context_gap_s: float = 120.0  # looking away this long ends a computer / phone stretch
+    still_speed: float = 0.08  # fastest keypoint below this (body heights / s) = not moving
+    motion_window_s: float = 2.0
+    inactivity_min: float = 30.0  # visible and not moving this long -> spoken check (0 = off)
+    inactivity_response_s: float = 120.0  # still no movement after the check -> note on the dashboard
+    inactivity_at_night: bool = False
+    quiet_hours: list[str] = Field(default_factory=lambda: ["22:00", "07:00"])  # no reminders (sleep)
+    speak: bool = True
+    records_dir: str = "outputs/records"  # one JSON per day: labels and durations, never images
+    save_every_s: float = 60.0
+    max_gap_s: float = 5.0  # longer gaps between frames are not counted as time in an activity
+    baseline_days: int = 7  # "less active than usual": compared with up to this many previous days
+    min_baseline_days: int = 3
+    min_monitored_h: float = 2.0  # today must have been monitored this long first
+    low_activity_ratio: float = 0.5  # active share below half the usual -> note
+    compare_from_hour: int = 12
+
+
+class SafetyCfg(_S):
+    fall: FallCfg = Field(default_factory=FallCfg)
+    actions: ActionsCfg = Field(default_factory=ActionsCfg)
+    tasks: TasksCfg = Field(default_factory=TasksCfg)
+    behaviour: BehaviourCfg = Field(default_factory=BehaviourCfg)
+    live: LiveCfg = Field(default_factory=LiveCfg)
+    alarm: AlarmCfg = Field(default_factory=AlarmCfg)
+    alerts: AlertsCfg = Field(default_factory=AlertsCfg)
+
+    def updated(self, overrides: dict) -> SafetyCfg:
+        from hbu.config import _deep_merge
+
+        return SafetyCfg.model_validate(_deep_merge(self.model_dump(), overrides))
+
+
+def load_fall_config(path: str | Path) -> FallCfg:
+    return FallCfg.model_validate((load_yaml(path) or {}).get("fall", {}))
+
+
+def fall_config(cfg: Config) -> FallCfg:
+    return load_fall_config(cfg.path(cfg.safety_file))
+
+
+def local_settings_path(path: str | Path) -> Path:
+    """``configs/safety.local.yaml``: the user's own settings (setup wizard, system check).
+    The installer never overwrites it, so updates keep them."""
+    p = Path(path)
+    return p.with_name(p.stem + ".local" + p.suffix)
+
+
+def load_safety_config(path: str | Path) -> SafetyCfg:
+    from hbu.config import _deep_merge
+
+    data = load_yaml(path) or {}
+    local = local_settings_path(path)
+    if local.is_file():
+        data = _deep_merge(data, load_yaml(local) or {})
+    return SafetyCfg.model_validate(data)
+
+
+def safety_config(cfg: Config) -> SafetyCfg:
+    return load_safety_config(cfg.path(cfg.safety_file))

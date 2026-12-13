@@ -1,0 +1,18 @@
+# Render.com blueprint (alternative to Hugging Face Spaces). Uses the same Dockerfile.
+# The starter plan (512 MB) is too small for YOLO + MediaPipe; use "standard" (2 GB) or larger.
+services:
+  - type: web
+    name: hbu-tea-assistant
+    runtime: docker
+    plan: standard
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: PORT
+        value: "7860"
+      - key: HBU_PERCEPTION__DETECT_STRIDE
+        value: "2"          # detector every 2nd frame on small CPUs
+      - key: HBU_VIDEO__RESIZE_WIDTH
+        value: "480"
+      - key: ANTHROPIC_API_KEY
+        sync: false          # set in the dashboard if you want the Claude VLM backend

@@ -1,0 +1,51 @@
+# Hand-annotated expected assistant feedback for canonical synthetic tea sessions
+# (seed 0, no randomisation, 15 fps). Written by the developer from the scenario script's
+# step timings (printed by tea_scenario: e.g. normal: pour completes at 7.9 s, tea 16.3 s,
+# sugar 22.1 s, stir 27.3 s, drink 34.7 s). Each expected message must appear with the given
+# category, containing the given text, inside window_s (seconds). "forbidden" messages
+# must not appear at all. Sessions without 'complete: true' list only their key messages,
+# so only recall (not precision) is computed for them. This is a developer annotation of synthetic sessions, NOT a user study.
+
+annotated_by: "developer annotation from the synthetic scenario script (not a user study)"
+
+sessions:
+  normal:
+    variant: normal
+    complete: true   # every expected non-descriptive message is listed (precision is reported)
+    expected:
+      - {category: guidance, contains: "Let's make tea", window_s: [0, 2]}
+      - {category: guidance, contains: "Next: add tea", window_s: [7.9, 12.0]}
+      - {category: guidance, contains: "Next: add sugar", window_s: [15.5, 21.0]}
+      - {category: guidance, contains: "Next: stir", window_s: [21.5, 26.5]}
+      - {category: guidance, contains: "Next: drink", window_s: [27.3, 31.5]}
+      - {category: guidance, contains: "Your tea is ready", window_s: [34.7, 38.7]}
+    forbidden:
+      - {category: correction}
+      - {category: safety}
+
+  rushed:
+    variant: rushed
+    expected:
+      - {category: safety, contains: "kettle is hot", window_s: [2.5, 8.0]}
+      - {category: guidance, contains: "Next: add tea", window_s: [6.5, 11.0]}
+      - {category: guidance, contains: "Your tea is ready", window_s: [32.5, 36.5]}
+    forbidden:
+      - {category: correction}
+
+  skip_step:
+    variant: skip_step
+    expected:
+      - {category: guidance, contains: "Next: add tea", window_s: [7.9, 12.0]}
+      - {category: correction, contains: "skipped: stirring", window_s: [29.5, 33.5]}
+      - {category: guidance, contains: "Your tea is ready", window_s: [29.5, 33.5]}
+    forbidden:
+      - {category: safety}
+
+  out_of_order:
+    variant: out_of_order
+    expected:
+      - {category: correction, contains: "before pouring water", window_s: [6.5, 11.0]}
+      - {category: guidance, contains: "pouring water is done now", window_s: [15.9, 20.0]}
+      - {category: guidance, contains: "Your tea is ready", window_s: [36.9, 40.9]}
+    forbidden:
+      - {category: safety}

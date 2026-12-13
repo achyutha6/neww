@@ -1,0 +1,19 @@
+# Safety rules (highest feedback priority). Speeds are in frame diagonals per second.
+fast_speed_per_s: 0.6        # a held hot object moving faster than this triggers the alert
+
+rules:
+  - id: hot_object_fast
+    type: hot_object_fast    # hot = flagged in object_vocabulary.yaml (kettle; cup after pouring)
+    message: safety_hot_fast
+    cooldown_s: 6.0
+  - id: knife_held
+    type: label_held
+    labels: [knife, scissors]
+    message: safety_sharp
+    cooldown_s: 10.0
+  - id: left_behind
+    type: walking_away
+    person_speed_per_s: 0.5  # the person moves away quickly ...
+    min_distance: 0.35       # ... ending this far (normalised) from a hot object that is not held
+    message: safety_left_behind
+    cooldown_s: 15.0

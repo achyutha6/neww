@@ -1,0 +1,728 @@
+% ---------------------------------------------------------------------------------------------
+% AI-Based Human Behaviour Understanding for Intelligent Assistive Systems -- IEEE conference paper
+% Template: IEEEtran (conference mode). Compile on Overleaf with pdfLaTeX (main.tex, refs.bib,
+% figures/). Diagrams (TikZ) and charts (pgfplots) are drawn in LaTeX from the project's own
+% evaluation output (outputs/eval/results.md, outputs/eval/*.json); no external tools are needed.
+% ---------------------------------------------------------------------------------------------
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,backgrounds}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% Categorical chart colours (validated for colour-vision-deficiency separation); text stays black.
+\definecolor{cA}{HTML}{257DE0}
+\definecolor{cB}{HTML}{F47230}
+\definecolor{cC}{HTML}{00B894}
+\definecolor{cD}{HTML}{F2A600}
+\definecolor{boxfill}{HTML}{F1F5F9}
+\definecolor{alarmred}{HTML}{B91C1C}
+
+\begin{document}
+
+\title{AI-Based Human Behaviour Understanding for Intelligent Assistive Systems Using a Single
+Camera and a CPU-Only Computer}
+
+% ---- Authors: replace the placeholders with the real names and affiliations. ----------------
+\author{\IEEEauthorblockN{Author Name}
+\IEEEauthorblockA{\textit{Department} \\
+\textit{Institution}\\
+City, Country \\
+email@institution}
+\and
+\IEEEauthorblockN{Supervisor Name}
+\IEEEauthorblockA{\textit{Department} \\
+\textit{Institution}\\
+City, Country \\
+email@institution}
+}
+
+\maketitle
+
+% =============================================================================================
+\begin{abstract}
+Intelligent assistive systems must do more than recognise isolated actions: they need to
+understand what a person is doing, with which objects, for how long, and whether the situation
+is unusual or unsafe. This paper presents a human behaviour understanding (HBU) system that
+analyses a live camera stream on a single CPU-only computer. It detects people and objects,
+estimates body and hand keypoints, infers human--object interactions (near, touching, holding,
+using), recognises daily activities and body postures (walking, sitting, standing, lying down,
+using a phone, working at a computer, reading and routine-specific activities), and analyses
+behaviour over time: interaction sequences in daily-living routines, sitting and inactivity
+durations, and changes in daily activity levels. From this understanding the system detects
+concerning situations (possible falls, prolonged inactivity, skipped or repeated routine steps,
+reduced activity) and generates context-aware prompts, reminders and alerts. A user interface
+shows the live view, detections, activities, interactions, behaviour analysis, prompts, alerts
+and the activity history; records keep labels and durations only, never images. Safety alerts
+have strict priority over all other output. Because no annotated real recordings were
+available, accuracy was measured on simulated sessions: per-frame activity accuracy of 0.904 to
+0.957 across three routines and 0.986 for body actions, detection of all 180 ground-truth
+routine steps and every injected deviation, and fall-alarm precision and recall of 1.0 with no
+false alarm on 50 hard negatives. On an Intel Core i5-8350U the safety pipeline runs at
+8.6--9.1 frames/s alone and 4.9--7.7 frames/s with routine analysis. Real-world accuracy remains
+to be measured.
+\end{abstract}
+
+\begin{IEEEkeywords}
+human behaviour understanding, assistive systems, human--object interaction, activity
+recognition, temporal behaviour analysis, fall detection, smart prompt generation, pose
+estimation, ambient assisted living
+\end{IEEEkeywords}
+
+% =============================================================================================
+\section{Introduction}
+
+Assistive technology for older adults, people with cognitive impairments and people who live
+alone is moving from single-purpose devices towards systems that understand behaviour in
+context \cite{igual2013falls}. Understanding behaviour means more than labelling a frame: the
+system must know who is present, which objects they handle, which activity they perform, how
+long it lasts, in which order steps follow each other, and how today compares with previous
+days. Such understanding allows timely, meaningful assistance: an alarm after a fall
+\cite{who_falls}, guidance through activities of daily living (ADL) \cite{katz1963adl}, or a
+reminder to stand up after long sitting \cite{bull2020who}.
+
+Deploying behaviour understanding in a home raises practical constraints that benchmark
+research often leaves aside. The system must run continuously on commodity hardware without
+a GPU, react within seconds, keep safety-critical alerts independent of convenience functions,
+explain itself in plain language and respect privacy. This paper presents a complete HBU
+system built around these constraints and evaluates it, keeping simulated and real
+measurements strictly apart.
+
+The contributions are:
+\begin{itemize}
+\item a layered HBU pipeline that goes from perception (people, objects, body and hand
+keypoints) through human--object interactions and activity recognition to temporal behaviour
+analysis, on one camera and one CPU;
+\item detection of concerning situations at three time scales: seconds (possible falls with
+escalation and observed injury indicators), minutes (prolonged sitting and inactivity,
+deviations from routine step sequences) and days (reduced activity against the person's own
+history);
+\item smart prompt generation that turns behavioural context into prioritised, de-duplicated
+reminders, guidance and alerts, with an optional event-triggered vision--language check;
+\item an architecture in which safety alerts can never be delayed, replaced or muted by other
+outputs, with privacy-preserving activity records and an accessible interface;
+\item an evaluation on simulated sessions and real CPU measurements that quantifies how the
+achievable frame rate limits fine-grained behaviour analysis.
+\end{itemize}
+
+% =============================================================================================
+\section{Literature Survey}
+
+\textit{Detection, tracking and pose.} Single-stage detectors made real-time object detection
+practical \cite{redmon2016yolo}; this work uses YOLOv8 \cite{yolov8} trained on COCO
+\cite{lin2014coco}, with ByteTrack association \cite{zhang2022bytetrack}. Multi-person 2D pose
+estimation \cite{cao2021openpose} provides skeletons for body-level reasoning, and MediaPipe
+\cite{lugaresi2019mediapipe}, \cite{zhang2020mediapipehands} provides 21 hand landmarks per hand on
+a CPU.
+
+\textit{Activity and interaction understanding.} Video action recognition progressed from
+two-stream networks \cite{simonyan2014twostream} to 3D convolutional models
+\cite{carreira2017i3d}, and skeleton-based recognition models joints as spatio-temporal graphs
+\cite{yan2018stgcn}. Human--object interaction (HOI) detection localises a person, an object and
+their relation \cite{chao2018hicodet}, \cite{gkioxari2018hoi}. Household and kitchen datasets such
+as MPII Cooking \cite{rohrbach2012cooking}, EPIC-KITCHENS \cite{damen2018epic} and Charades
+\cite{sigurdsson2016charades} show the variety of fine-grained daily activities. These models are
+usually trained on large labelled datasets and evaluated offline, often with a GPU, and they
+recognise actions rather than behaviour over time.
+
+\textit{Fall and inactivity monitoring.} Surveys group fall detectors into wearable, ambient and
+vision-based systems and point to the gap between laboratory accuracy and real use, including
+false alarms and privacy concerns \cite{mubashir2013falls}, \cite{igual2013falls}. Depth and
+accelerometer fusion has been used on embedded platforms \cite{kwolek2014urfall}.
+
+\textit{Assistive prompting and language models.} The COACH system showed that automated
+prompting can help older adults with dementia complete a daily task with fewer caregiver
+interventions \cite{mihailidis2008coach}. Vision--language models (VLMs) such as Flamingo
+\cite{alayrac2022flamingo} and compact models such as SmolVLM \cite{marafioti2025smolvlm} can
+describe scenes and answer questions about them, which makes them candidates for verifying
+ambiguous situations and for generating natural prompts.
+
+\textit{Gap.} Few systems combine interaction-level activity understanding, temporal behaviour
+analysis at several time scales, concerning-situation detection and context-aware prompting on
+one camera and one CPU, while guaranteeing that safety alerts have priority. This work targets
+that combination with interpretable components that need no training data from the end user.
+
+% =============================================================================================
+\section{Problem Statement}
+
+Given a single RGB stream $I_t$ with real timestamps $t$, captured at a variable rate of a few
+frames per second, the system must continuously and on a CPU:
+(i) detect the people and relevant objects in view and estimate body and hand keypoints;
+(ii) infer human--object interactions and recognise the current activity and posture of each
+person;
+(iii) analyse behaviour over time: the progress of a daily-living routine through its steps,
+the duration of sitting, computer use, phone use and stillness, and the daily activity level
+compared with previous days;
+(iv) detect concerning situations, namely a possible fall followed by no recovery (escalating
+within configured times $T_c < T_w < T_a$: check-in, warning, alarm; 10, 30 and 60~s by
+default, halved when an injury indicator is observed), prolonged inactivity, deviations from a
+routine (skipped, out-of-order or repeated steps) and reduced activity;
+(v) generate context-aware prompts, reminders and alerts; and
+(vi) display the analysis and keep activity records and event history.
+Constraints: (a) no prompt or reminder may delay, replace or mute a safety alert; (b) all
+timers use real time, never frame counts; (c) no video is recorded and no data leaves the
+computer; (d) the system is an assistive aid, not a medical device.
+
+% =============================================================================================
+\section{Proposed Methodology}
+
+The methodology follows the levels of behaviour understanding: perception, interactions,
+activities, temporal behaviour, concerning situations and prompts.
+
+\subsection{Perception: People, Objects and Keypoints}
+YOLOv8n-pose (COCO-17 keypoints, 416-pixel input) detects people and their body keypoints on
+every processed frame. For interaction analysis, YOLOv8n with ByteTrack detects and tracks
+people and objects, and MediaPipe estimates hand landmarks; body keypoints are reused by
+matching person boxes (intersection over union $\geq 0.3$), so the pose model runs once per
+frame. Objects that are not COCO classes (e.g.\ a kettle or a pill bottle) are mapped from
+look-alike classes and can optionally be confirmed by a VLM. A separate low-rate scan
+(YOLOv8n at 320~px every 3~s) looks for objects that give context to everyday behaviour: a
+phone, a laptop, keyboard or mouse, and a book.
+
+\subsection{Human--Object Interactions}
+For each hand and object track, the normalised fingertip-to-box distance, the hand--box overlap
+and the correlation of hand and object velocities yield one of \emph{near}, \emph{touching},
+\emph{holding} or \emph{using}. Hysteresis (3 frames to start, 4 to end) and exponential
+smoothing of confidences suppress flicker. Interaction events (start, end, change of relation)
+form the interaction sequence used by the higher levels.
+
+\subsection{Activity and Posture Recognition}
+\textit{Body postures and actions.} Time-based pose features (torso angle, drop of the body
+centre and its speed, keypoint motion, thigh orientation, wrist height and oscillation, in body
+heights per second) are classified into standing, sitting, walking, lying down, bending,
+waving and falling by rules fused with a random forest and smoothed over a short window.
+
+\textit{Interaction-level activities.} Features computed over sliding windows of 20 frames
+(stride 5) at the 15~frames/s design rate (interaction states, hand speeds and periodicity,
+object motion and hand--face proximity) are recognised by a rule engine that encodes each
+activity's evidence (e.g.\ \emph{stirring}: holding a spoon over a cup with periodic hand
+motion) and a random forest \cite{breiman2001rf} (150 trees, depth 12, scikit-learn
+\cite{pedregosa2011sklearn}) trained on 18{,}115 simulated windows. The hybrid score for
+activity $a$ is
+\begin{equation}
+s_a = w\,r_a + (1-w)\,p_a, \qquad w = 0.5,
+\end{equation}
+where $r_a$ is the rule score and $p_a$ the classifier probability; a window is \emph{idle} if
+$\max_a s_a < 0.35$, a new label must persist for two windows, and labels are attributed to
+the window centre to remove half-window lag.
+
+\textit{Activities in context.} If a phone, a computer device or a book from the context scan
+lies within 0.25 body heights of a wrist (for a phone, also the face), a sitting or standing
+person is labelled \emph{using a phone}, \emph{working at a computer} or \emph{reading}.
+
+\subsection{Temporal Behaviour Analysis}
+\textit{Routine sequences.} Daily-living routines are described declaratively as steps with
+evidence (activities, objects), optional steps and safety rules. Three routines were
+implemented as examples of ADL: beverage preparation (making tea: pour, add tea, add sugar or
+milk, stir, drink), medication intake (pour water, take one pill, drink) and oral hygiene
+(take the toothbrush, brush, put it back). A state machine marks steps \emph{done},
+\emph{done late} (out of order) or \emph{missed}, and detects repeated steps such as a second
+dose.
+
+\textit{Durations.} Stillness is measured robustly to back-and-forth motion as
+\begin{equation}
+v(t) = \frac{1}{h\,(t-t_0)} \max_{s \in [t_0, t)} \max_{j} \lVert \mathbf{p}_j(t) - \mathbf{p}_j(s)
+\rVert ,
+\end{equation}
+where $\mathbf{p}_j$ are keypoints, $h$ is the body height and $[t_0, t)$ a 2~s window; the person
+is still if $v < 0.08$. Continuous episodes of sitting (ended by a 60~s break), computer and
+phone use (2~min gaps tolerated) and stillness are tracked in real time.
+
+\textit{Daily patterns.} Daily records store seconds per activity and active and monitored
+seconds per hour (labels and durations only).
+
+\subsection{Detection of Concerning Situations}
+\textit{Possible falls.} A drop of at least 0.30 body heights within 1.5~s at $\geq 0.6$ body
+heights/s gives \textsc{possible fall}; if the person is not upright again after 2~s (torso
+$\geq 55^{\circ}$ from vertical and body centre $\geq 0.35$ body heights low mean ``on the
+floor''), the state becomes \textsc{confirmed down}, and the episode escalates to
+\textsc{check-in}, \textsc{pre-alarm} and \textsc{alarm} at $T_c, T_w, T_a$ measured from the
+fall (Fig.~\ref{fig:fsm}). Observed injury indicators (no movement for 8~s, a wrist held to the
+head, chest or hip for 3~s, crawling, two failed attempts to rise, no reaction) multiply the
+times by 0.5; they are reported as observations, never as a diagnosis. Standing upright for
+3~s, a button, a key or raising both arms for 2~s ends the episode.
+
+\textit{Prolonged inactivity.} A visible person who stays still for 30~min is asked ``Are you
+OK?''; if there is still no movement 2~min later, a note is raised on the dashboard.
+
+\textit{Routine deviations.} Skipped, out-of-order and repeated steps and unsafe handling (a hot
+kettle moved too fast) are reported with corrective or safety prompts.
+
+\textit{Behaviour change.} From noon, a note ``less active than usual'' is raised if
+\begin{equation}
+\frac{A_{\text{today}}}{M_{\text{today}}} < \rho \cdot \frac{1}{|D|}\sum_{d \in D} \frac{A_d}{M_d},
+\qquad \rho = 0.5,
+\end{equation}
+where $A$ and $M$ are active and monitored seconds up to the current hour and $D$ contains at
+least three previous days with comparable monitored time.
+
+\subsection{Smart Prompt Generation}
+All outputs pass through prompt generators that use the behavioural context. Routine guidance,
+corrections and safety warnings are ranked by priority (safety $>$ correction $>$ guidance $>$
+descriptive), de-duplicated, rate-limited and subject to cooldowns. Behaviour reminders are
+generated after 45~min of sitting, 50~min at a computer and 30~min on a phone; their wording
+includes the activity, the duration and the time of day (e.g.\ ``it is getting late'' after
+21:00) and changes when repeated; they are repeated only after 20~min and suppressed at night,
+during a routine and during any fall episode. An optional VLM check is called only on events
+(low activity confidence, unexpected objects, step changes) with an adaptive prompt template
+(step check, object guidance, activity verification, description); by default it runs as an
+offline mock.
+
+% =============================================================================================
+\section{System Architecture}
+
+Fig.~\ref{fig:arch} shows the architecture. Only the capture thread reads the camera and keeps
+the newest frame. The fall lane processes it first and then hands the frame to the task lane
+through a one-frame slot, so a slow task lane only drops task frames. The task lane pauses
+entirely during any fall episode, siren or test alarm, backs off when the fall lane falls
+below 4~frames/s, and uses a separate speech queue whose audio is played only if no fall
+episode is active. The behaviour layer is updated after the fall logic, outside its lock.
+
+Because the task pipeline counts frames, it runs at a nominal rate $f$ and every frame-count
+parameter $n$ designed for 15~frames/s (activity windows, periodicity lags, tracker history,
+interaction hysteresis) is rescaled as
+\begin{equation}
+n' = \max\!\left(n_{\min},\ \operatorname{round}\!\left(n \cdot f / 15\right)\right).
+\end{equation}
+The rate is capped per routine: 5~frames/s for beverage preparation (stirring at 1--2 strokes/s
+needs it) and 2~frames/s for medication intake and oral hygiene, which leaves more CPU to the fall lane (Section~\ref{sec:results}).
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, fill=boxfill, align=center, minimum height=8mm, inner sep=3pt},
+  safe/.style={box, draw=alarmred, line width=0.6pt},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  node distance=4mm and 5mm]
+  \node[box] (cam) {Webcam\\(one reader)};
+  \node[box, right=of cam] (cap) {Capture thread\\newest frame only};
+  % fall lane
+  \node[safe, right=9mm of cap, yshift=13mm] (pose) {YOLOv8n-pose\\COCO-17 keypoints};
+  \node[safe, right=of pose] (fsm) {Fall state machine\\injury indicators};
+  \node[safe, right=of fsm] (alarm) {Alarm: siren, voice,\\red screen, snapshot};
+  \node[box, right=of alarm] (log) {Alert log\\(JSONL)};
+  \node[box, below=of fsm] (act) {Body actions\\rules + random forest};
+  % behaviour layer
+  \node[box, below=of act] (scan) {Object scan every 3 s\\phone, laptop, book};
+  \node[box, right=of scan] (beh) {Behaviour layer: context,\\sitting / inactivity,\\reminders};
+  \node[box, right=of beh] (rec) {Daily records\\(labels only)};
+  % task lane
+  \node[box, right=9mm of cap, yshift=-33mm] (det) {YOLOv8n + ByteTrack\\MediaPipe hands};
+  \node[box, right=of det] (hoi) {Hand--object\\interactions};
+  \node[box, right=of hoi] (har) {Activities\\rules + RF};
+  \node[box, right=of har] (task) {Routine state machine\\VLM check (opt.)};
+  \node[box, right=of task] (fb) {Feedback manager\\voice, caption};
+  % ui
+  \node[box, below=9mm of cap] (api) {FastAPI\\127.0.0.1};
+  \node[box, below=of api] (ui) {Dashboard\\(Streamlit)};
+  \draw[arr] (cam) -- (cap);
+  \draw[arr] (cap.east) -- ++(4mm,0) |- (pose.west);
+  \draw[arr] (pose) -- (fsm);
+  \draw[arr] (fsm) -- (alarm);
+  \draw[arr] (alarm) -- (log);
+  \draw[arr] (pose.south) |- (act.west);
+  \draw[arr] (act) -- (scan);
+  \draw[arr] (scan) -- (beh);
+  \draw[arr] (beh) -- (rec);
+  \draw[arr] (cap.east) -- ++(4mm,0) |- (det.west);
+  \draw[arr] (det) -- (hoi);
+  \draw[arr] (hoi) -- (har);
+  \draw[arr] (har) -- (task);
+  \draw[arr] (task) -- (fb);
+  \draw[arr, dashed] (pose.south west) to[out=-120, in=120] node[pos=0.55, left, align=right, font=\scriptsize]{shared\\keypoints} (det.north west);
+  \draw[arr, dashed, alarmred] (fsm.south east) to[out=-30, in=60] node[pos=0.6, right, align=left, font=\scriptsize, text=alarmred]{pause / mute\\during fall check} (task.north);
+  \draw[arr] (cap.south) -- (api.north);
+  \draw[arr] (api) -- (ui);
+  \begin{scope}[on background layer]
+    \node[draw=alarmred, dashed, rounded corners, fit=(pose)(log), inner sep=3pt, label={[text=alarmred, font=\scriptsize]above:fall lane (priority)}] {};
+    \node[draw=gray, dashed, rounded corners, fit=(det)(fb), inner sep=3pt, label={[font=\scriptsize]below:task lane (own thread, 2--5 frames/s)}] {};
+  \end{scope}
+\end{tikzpicture}}
+\caption{System architecture. One camera feeds a fall lane (red, priority), a behaviour layer
+and a task lane. The task lane reuses the fall lane's keypoints, pauses and stays silent
+during any fall check, and backs off when the fall lane slows down. The API and dashboard
+show the camera with skeleton, states, checklists, prompts and history.}
+\label{fig:arch}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  st/.style={draw, rounded corners=2pt, fill=boxfill, minimum width=19mm, minimum height=6mm, align=center},
+  al/.style={st, draw=alarmred, fill=alarmred!12},
+  arr/.style={-{Stealth[length=1.6mm]}, thick},
+  node distance=5mm and 4mm]
+  \node[st] (mon) {MONITORING};
+  \node[st, right=of mon] (pos) {POSSIBLE\\FALL};
+  \node[st, right=of pos] (con) {CONFIRMED\\DOWN};
+  \node[st, below=7mm of con] (chk) {CHECK-IN\\``Are you OK?''};
+  \node[st, left=of chk] (pre) {PRE-ALARM\\warning};
+  \node[al, left=of pre] (alm) {ALARM\\siren, voice};
+  \node[st, below=7mm of pre] (end) {RECOVERED /\\CANCELLED};
+  \draw[arr] (mon) -- node[above]{drop} (pos);
+  \draw[arr] (pos) -- node[above]{2 s} (con);
+  \draw[arr] (con) -- node[right]{$T_c$} (chk);
+  \draw[arr] (chk) -- node[above]{$T_w$} (pre);
+  \draw[arr] (pre) -- node[above]{$T_a$} (alm);
+  \draw[arr, dashed] (chk.south) |- (end.east);
+  \draw[arr, dashed] (pre) -- (end);
+  \draw[arr, dashed] (alm.south) |- (end.west);
+  \draw[arr, dashed] (end.south) -- ++(0,-3mm) -| node[pos=0.25, below, align=center]{upright 3 s, I am OK button,\\Space key or both arms raised 2 s} ([xshift=-3mm]alm.south west) |- (mon.west);
+\end{tikzpicture}}
+\caption{Fall state machine. Times are measured from the fall ($T_c, T_w, T_a$ = 10, 30, 60~s
+by default, halved after an observed injury indicator). Dashed arrows: the episode ends.}
+\label{fig:fsm}
+\end{figure}
+
+% =============================================================================================
+\section{Implementation}
+
+The system is written in Python 3.12 (about 150 source, script and test files) with PyTorch 2.15 (CPU),
+Ultralytics 8.4, MediaPipe 1.3, OpenCV 5.1 and scikit-learn 1.9. A FastAPI service on the
+local loopback interface exposes the monitor, the routines and the behaviour records; a
+Streamlit dashboard (Figs.~\ref{fig:ui} and~\ref{fig:history}) shows the camera with skeleton
+and labels, a large state card with an ``I AM OK'' button during an alarm, chips for body
+action, activity and hand action, the routine checklist, a behaviour card, an event log and a
+history chart. A first-run wizard selects the camera (with a whole-body check), tests the
+speakers, sets names and timers and runs a system check that measures the pose model speed
+and picks a safe input size. A launcher restarts crashed services (watchdog). Every external
+model sits behind an interface with an offline implementation, all settings are in YAML
+files, and the system installs per user, offline, from a self-extracting Windows installer.
+
+Privacy measures: no video is recorded; frames are processed in memory; only one annotated
+snapshot is kept per alarm; activity records contain labels and durations only and are
+written only while a live camera is monitored; nothing is sent over the network. The alarm is
+deliberately local (siren, voice, screen), so the deployment must ensure that someone can
+hear it. The code base contains 294 fast unit and integration tests and 3 tests with the real
+models.
+
+\begin{figure*}[t]
+\centering
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/ui_monitoring.png}\\[-1mm]
+{\footnotesize (a) Monitoring while a routine (beverage preparation) is analysed}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{figures/ui_alarm.png}\\[-1mm]
+{\footnotesize (b) Alarm with an observed injury indicator}
+\end{minipage}
+\caption{Client dashboard rendered by the real user interface against a stub API with a
+simulated stick-figure camera image (illustrative status values, not measurements). (a)
+State card, body and hand chips, routine checklist with the next instruction, and behaviour
+card with a sitting reminder. (b) Alarm state with a large ``I AM OK'' button.}
+\label{fig:ui}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/ui_history.png}
+\caption{History tab: minutes per activity per day as a stacked chart with the same numbers
+in a table (illustrative stub records, not measurements).}
+\label{fig:history}
+\end{figure}
+
+% =============================================================================================
+\section{Experimental Setup}
+
+\textit{Data.} No annotated recordings of real people performing the routines or falling
+were available, and nobody was asked to fall. Accuracy was therefore measured on a scripted
+scene simulator that produces per-frame ground truth (activity, step, object boxes, hand
+landmarks, skeletons) and drives the pipeline with simulated perception and observation noise.
+Training used seeds 0--19; tests used held-out seeds 1000--1004 for routines and 100--104 for
+falls. Routine variants: beverage preparation (normal, skipped step, out of order, no sugar,
+rushed), medication intake (normal, forgotten pill, double dose) and oral hygiene (normal,
+skipped brushing). Twelve fall
+scenarios (falls with and without recovery, no movement, a hand on the chest, leaving the view;
+hard negatives such as sitting down quickly, bending, lying down slowly and stumbling) were
+run at 3 and 10~frames/s.
+
+\textit{Metrics.} Per-frame activity accuracy and macro-F1; step detection rate, false
+completions and issue detection for routines; alarm precision, recall and delay relative to
+the configured timer for falls; task-lane correctness (every step and the expected issue
+detected) under different live settings; frame rate, CPU and memory for real-time operation.
+
+\textit{Hardware.} All real measurements used one laptop: Intel Core i5-8350U (4 cores,
+8 threads, 1.7~GHz), 16~GB RAM, integrated graphics, no CUDA GPU, Windows 11. Real-time runs
+read a sample video at real-time pace or the built-in webcam; other programs were running, so
+the figures are indicative, not a controlled benchmark.
+
+% =============================================================================================
+\section{Results and Discussion}\label{sec:results}
+
+\subsection{Activity Recognition}
+Table~\ref{tab:activity} and Fig.~\ref{fig:acc} summarise per-frame accuracy. The classifier
+and the hybrid clearly outperform the rules alone; the hybrid keeps the rule engine's
+interpretable evidence at a cost of 0.2--2.3 points of accuracy against the classifier alone. Most beverage-preparation errors are
+stirring frames labelled as adding an ingredient and idle frames labelled as placing an object
+(Fig.~\ref{fig:confusion}), both at activity boundaries. Fig.~\ref{fig:timeline} shows a
+recognised timeline against the ground truth.
+
+\begin{table}[t]
+\caption{Per-frame Activity Recognition on Held-Out Simulated Sessions (SYNTHETIC)}
+\label{tab:activity}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrcccc@{}}
+\toprule
+Activity domain & Frames & Metric & Rules & Classifier & Hybrid \\
+\midrule
+\multirow{2}{*}{Beverage prep.} & \multirow{2}{*}{13{,}098} & Acc. & 0.631 & 0.927 & 0.904 \\
+ & & Macro-F1 & 0.643 & 0.932 & 0.910 \\
+\multirow{2}{*}{Medication} & \multirow{2}{*}{5{,}424} & Acc. & 0.674 & 0.937 & 0.935 \\
+ & & Macro-F1 & 0.707 & 0.940 & 0.937 \\
+\multirow{2}{*}{Oral hygiene} & \multirow{2}{*}{1{,}998} & Acc. & 0.688 & 0.973 & 0.957 \\
+ & & Macro-F1 & 0.682 & 0.963 & 0.942 \\
+Body actions & 47{,}855 & Acc. & 0.920 & 0.988 & 0.986 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=5pt, width=\linewidth, height=4.6cm,
+  ymin=0, ymax=1.28, ytick={0,0.25,0.5,0.75,1},
+  ylabel={per-frame accuracy}, ylabel style={font=\footnotesize},
+  symbolic x coords={Beverage,Medication,Oral hygiene,Body actions}, xtick=data,
+  tick label style={font=\footnotesize},
+  ymajorgrids, grid style={gray!25}, axis line style={gray!60},
+  enlarge x limits=0.15,
+  legend style={font=\footnotesize, at={(0.5,1.02)}, anchor=south, legend columns=3, draw=none},
+  legend image code/.code={\draw[#1, draw=none] (0cm,-0.08cm) rectangle (0.2cm,0.12cm);},
+  nodes near coords, nodes near coords style={font=\tiny, rotate=90, anchor=west},
+  every node near coord/.append style={/pgf/number format/fixed, /pgf/number format/precision=2}]
+\addplot[fill=cA, draw=white] coordinates {(Beverage,0.631) (Medication,0.674) (Oral hygiene,0.688) (Body actions,0.920)};
+\addplot[fill=cB, draw=white] coordinates {(Beverage,0.927) (Medication,0.937) (Oral hygiene,0.973) (Body actions,0.988)};
+\addplot[fill=cC, draw=white] coordinates {(Beverage,0.904) (Medication,0.935) (Oral hygiene,0.957) (Body actions,0.986)};
+\legend{Rules, Classifier, Hybrid}
+\end{axis}
+\end{tikzpicture}
+\caption{Per-frame accuracy by recogniser (SYNTHETIC held-out sessions; values from
+Table~\ref{tab:activity}).}
+\label{fig:acc}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/confusion_hybrid.png}
+\caption{Confusion matrix of the hybrid interaction-level activity recogniser on simulated
+beverage-preparation (tea) sessions (frames).}
+\label{fig:confusion}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/timeline_example.png}
+\caption{Ground-truth and recognised (hybrid) activity timeline of one simulated beverage-preparation (tea) session
+(seed 1000); dotted lines mark the ground-truth step ends.}
+\label{fig:timeline}
+\end{figure*}
+
+\subsection{Temporal Behaviour Analysis, Prompts and Fall Alarms}
+Table~\ref{tab:task} lists routine tracking and fall alarm results. All 180 ground-truth steps
+over the three routines were detected without false completions (median absolute delay
+1.2--1.27~s), and every injected deviation (skipped and out-of-order beverage-preparation steps, a forgotten pill, a
+double dose, skipped brushing) was reported; the double-dose alert came 1.6--1.87~s after the
+second pill reached the mouth. Against hand-annotated expectations for four beverage-preparation sessions,
+feedback recall ranged from 0.667 to 1.0 with no forbidden message and no repeated sentence.
+Event-triggered VLM calls ran at
+20.17 per minute against 45 for a fixed 1~Hz baseline. The answer accuracy of a real VLM was not
+measured because only the offline mock was used.
+
+The fall alarm reached precision and recall of 1.0 over 120 runs (40 true positives, 80 true
+negatives), raised no alarm in 50 hard-negative runs and never escalated twice for one
+incident. The mean delay relative to the configured timer was 0.37~s (maximum 0.4~s), which is
+the time needed to detect the drop. The alarm time stayed within 0.43~s of the expected time
+from 2 to 30~frames/s (Fig.~\ref{fig:fps}), because all timers use real time. Body actions
+reached 0.986 per-frame accuracy (hybrid). Since the scenarios are scripted, these numbers show
+that the monitor follows its specification, not its real-world accuracy.
+
+\begin{table}[t]
+\caption{Routine Sequence Analysis and Fall Alarm Results (SYNTHETIC)}
+\label{tab:task}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Routine & Sessions & GT steps & Step detection & Deviations detected \\
+\midrule
+Beverage prep. & 25 & 115 & 1.000 & 10/10 \\
+Medication & 15 & 40 & 1.000 & 10/10 \\
+Oral hygiene & 10 & 25 & 1.000 & 5/5 \\
+\midrule
+\multicolumn{5}{@{}l}{Fall alarm (12 scenarios $\times$ 5 seeds $\times$ \{3, 10\} frames/s = 120 runs)} \\
+\multicolumn{5}{@{}l}{\quad Precision 1.0, recall 1.0 (TP 40, FP 0, FN 0, TN 80)} \\
+\multicolumn{5}{@{}l}{\quad Hard-negative false alarms 0/50; mean / max delay 0.37 / 0.40 s} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\linewidth, height=3.9cm, xmode=log, log basis x=10,
+  xtick={2,3,5,10,15,30}, xticklabels={2,3,5,10,15,30},
+  xlabel={camera frame rate (frames/s)}, ylabel={delay (s)},
+  ymin=0, ymax=0.6, ytick={0,0.2,0.4,0.6},
+  label style={font=\footnotesize}, tick label style={font=\footnotesize},
+  ymajorgrids, grid style={gray!25}, axis line style={gray!60},
+  legend style={font=\footnotesize, at={(0.98,0.05)}, anchor=south east, draw=none, fill=white}]
+\addplot[cA, thick, mark=*, mark size=2.2pt] coordinates {(2,0.00) (3,0.33) (5,0.40) (10,0.40) (15,0.33) (30,0.43)};
+\legend{alarm time $-$ expected time}
+\end{axis}
+\end{tikzpicture}
+\caption{Fall alarm delay versus camera frame rate (SYNTHETIC; identical for the no-recovery,
+no-movement and hand-on-chest scenarios).}
+\label{fig:fps}
+\end{figure}
+
+\subsection{Real-Time Operation and Analysis Rate}
+Table~\ref{tab:live} and Fig.~\ref{fig:live} report real measurements. Alone, the fall lane
+processed 8.6--9.1~frames/s. Analysing beverage preparation (nominal 5~frames/s, 416-px detector)
+lowered it to 4.9~frames/s while the task lane reached only 2.9~frames/s; with a 320-px detector
+input the fall lane stayed at 7.7~frames/s and the task lane reached 4.05~frames/s. Medication intake at
+its 2~frames/s cap left the fall lane at 7.7~frames/s. In a 5-minute webcam run with beverage-preparation
+analysis, the fall lane averaged 4.56~frames/s (minimum 3.59), CPU use was 73.8\% of all cores
+and memory grew by 12.5~MB. The behaviour object scan took about 33~ms every 3~s and did not
+measurably lower the fall-lane rate (8.7~frames/s).
+
+Table~\ref{tab:settings} shows why these rates matter. In simulation, beverage-preparation tracking was fully
+correct when the lane was configured for 5~frames/s and reached at least 4, but failed in most
+sessions when only 2.5 of 5~frames/s were reached, and also when objects were detected only
+every 0.4~s or hands every 0.4~s (the moving spoon and the stirring rhythm are lost). Medication
+intake and oral hygiene stayed correct at 2~frames/s. The practical lessons are to lower the
+\emph{nominal} rate per routine (the windows are rescaled to it) rather than drop frames below
+it, and to detect objects on every lane frame. On the test laptop, live beverage-preparation guidance is
+therefore not reliable without the smaller detector input or a faster computer, whereas the
+fall alarm keeps running at 4.5~frames/s or more, where its timing is unaffected.
+
+\begin{table}[t]
+\caption{Real-Time Measurements on an Intel Core i5-8350U (REAL Models, CPU; First Three Rows on a Sample Video at Real-Time Pace)}
+\label{tab:live}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Routine (task-lane rate, detector input) & \multicolumn{2}{c}{Fall lane fps} & Task fps & Task ms \\
+ & alone & + task & & \\
+\midrule
+Beverage prep. (5 fps, 416 px) & 8.62 & 4.87 & 2.90 & 275 \\
+Beverage prep. (5 fps, 320 px) & 8.85 & 7.70 & 4.05 & 202 \\
+Medication (2 fps, 416 px) & 9.07 & 7.70 & 1.85 & 231 \\
+Webcam 5 min, beverage prep. (5 fps, 416 px) & -- & 4.56 & 1.22 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=6pt, width=\linewidth, height=4.4cm,
+  ymin=0, ymax=10.5, ylabel={frames per second}, ylabel style={font=\footnotesize},
+  symbolic x coords={Beverage 416 px,Beverage 320 px,Medication 416 px}, xtick=data,
+  tick label style={font=\footnotesize},
+  ymajorgrids, grid style={gray!25}, axis line style={gray!60}, enlarge x limits=0.2,
+  legend style={font=\footnotesize, at={(0.5,1.02)}, anchor=south, legend columns=3, draw=none},
+  legend image code/.code={\draw[#1, draw=none] (0cm,-0.08cm) rectangle (0.2cm,0.12cm);},
+  nodes near coords, nodes near coords style={font=\tiny},
+  every node near coord/.append style={/pgf/number format/fixed, /pgf/number format/precision=1}]
+\addplot[fill=cA, draw=white] coordinates {(Beverage 416 px,8.62) (Beverage 320 px,8.85) (Medication 416 px,9.07)};
+\addplot[fill=cB, draw=white] coordinates {(Beverage 416 px,4.87) (Beverage 320 px,7.70) (Medication 416 px,7.70)};
+\addplot[fill=cC, draw=white] coordinates {(Beverage 416 px,2.90) (Beverage 320 px,4.05) (Medication 416 px,1.85)};
+\legend{Safety lane alone, Safety lane + routine analysis, Routine analysis}
+\end{axis}
+\end{tikzpicture}
+\caption{Measured frame rates on the test laptop (REAL models; the same sample video read at
+real-time pace for all three runs). Nominal analysis rates: 5 frames/s for beverage preparation,
+2 for medication intake.}
+\label{fig:live}
+\end{figure}
+
+\begin{table}[t]
+\caption{Task-Lane Settings: Sessions with Every Step and the Expected Issue Detected (SYNTHETIC, Seeds 0--2)}
+\label{tab:settings}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Setting & Beverage & Medication & Oral hyg. \\
+\midrule
+5 fps, detect every frame & 15/15 & 9/9 & 6/6 \\
+5 fps, detect every 0.4 s & 12/15 & 9/9 & 6/6 \\
+5 fps, detect every 0.8 s & 8/15 & 9/9 & 5/6 \\
+5 fps, hands every 0.4 s & 11/15 & 9/9 & 6/6 \\
+5 fps set, 4 reached & 15/15 & 9/9 & 6/6 \\
+5 fps set, 2.5 reached & 1/15 & 9/9 & 6/6 \\
+3 fps, detect every frame & 8/15 & 9/9 & 6/6 \\
+2 fps, detect every frame & 5/15 & 9/9 & 6/6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations}
+All accuracy figures come from simulated sessions with simulated perception; they do not
+include detector errors on real images, real hand occlusions or real falls. Kettles and pill
+bottles are not COCO classes; real detection of phones, laptops and books in the behaviour layer
+was not measured; the real VLM was not evaluated; the system was tested on one laptop and one
+webcam; no user study has been carried out. Inactivity is ``no visible movement'' and can be
+triggered by calm reading or dozing. The alarm is local and alerts only people within hearing.
+
+% =============================================================================================
+\section{Conclusion}
+
+This paper presented a single-camera, CPU-only human behaviour understanding system for
+assistive use. It moves from perception through human--object interactions and activity
+recognition to temporal behaviour analysis, detects concerning situations at the scale of
+seconds (falls), minutes (inactivity, routine deviations) and days (reduced activity), and turns
+this understanding into prioritised prompts and alerts, with privacy-preserving records and an
+accessible interface. On simulated sessions, the
+system detected every routine step and injected issue and raised fall alarms with perfect
+precision and recall and sub-second delay relative to its timers; real measurements on a
+mid-range laptop showed that the fall lane stays above 4.5~frames/s while a routine runs. The
+evaluation also showed that fine-grained interaction sequences such as beverage preparation
+need about 5 frames/s of analysis, which motivated per-routine rate caps and a priority design in which guidance,
+not safety, absorbs the CPU shortage.
+
+% =============================================================================================
+\section{Future Scope}
+
+Future work includes recording consented, annotated real sessions of the three routines and
+safely staged falls (with mats and a spotter) to measure real-world accuracy; fine-tuning the
+detector for kettles, pill bottles and toothbrushes; a user study with older adults and
+caregivers; evaluating real VLM backends for ambiguous situations; optional remote
+notification through a secure channel chosen by the user; GPU or neural-accelerator
+deployment for higher task-lane rates; multi-camera coverage; and learned models of personal
+routines for earlier detection of behaviour change.
+
+% =============================================================================================
+\section*{Acknowledgment}
+% Keep or adapt this statement according to the venue's policy on AI-assisted writing.
+The authors used an AI assistant to help implement the software and draft this manuscript;
+all design decisions, results and text were reviewed by the authors, and every reported number
+was produced by the project's evaluation scripts.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

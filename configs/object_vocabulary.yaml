@@ -1,0 +1,62 @@
+# Maps detector labels to the canonical scene objects used by every later stage.
+# COCO has no "kettle" or "tea bag" class, so proxies are used and flagged with
+# vlm_confirm: the VLM is asked to name such objects from keyframes and, when it
+# answers with one of `confirm_names`, the track is relabelled (shown as "kettle").
+# Edit this file to change the mapping; no code change is needed.
+
+canonical:
+  kettle:
+    detector_labels: [bottle, vase, kettle]     # 'kettle' is produced by the open-vocab detector
+    vlm_confirm: true
+    confirm_names: [kettle, teapot, jug, pitcher, flask]
+    hot: true
+  cup:
+    detector_labels: [cup, wine glass, mug]
+    vlm_confirm: false
+    hot_after_step: pour        # the cup counts as hot once water has been poured
+  spoon:
+    detector_labels: [spoon, fork, teaspoon]
+  container:
+    detector_labels: [bowl, sugar bowl, tea bag, milk carton, jar]
+    vlm_confirm: true
+    confirm_names: [sugar bowl, tea caddy, tea box, tea bag, milk, jar, container]
+  table:
+    detector_labels: [dining table, table]
+    static: true
+  person:
+    detector_labels: [person]
+  knife:
+    detector_labels: [knife]
+  phone:
+    detector_labels: [cell phone]
+  book:
+    detector_labels: [book]
+  laptop:
+    detector_labels: [laptop, keyboard]
+  toothbrush:
+    detector_labels: [toothbrush]
+  # Take-medicine routine. COCO has no pill bottle or jug: the open-vocabulary detector
+  # produces these names directly; with COCO the routine's object_overrides map
+  # bottle -> pill_bottle and vase -> jug while that routine is active.
+  jug:
+    detector_labels: [jug, pitcher, water jug, carafe]
+    vlm_confirm: true
+    confirm_names: [jug, pitcher, carafe, water bottle, jar]
+  pill_bottle:
+    detector_labels: [pill bottle, medicine bottle, pill box, pill organizer]
+    vlm_confirm: true
+    confirm_names: [pill bottle, medicine bottle, pill box, pill organizer, pills, tablets, medicine]
+
+# Labels not listed above keep their detector name.
+passthrough_unknown: true
+
+# Objects excluded from interaction analysis (large furniture, the person itself).
+non_interactive: [table, person]
+
+# Object-object pairs whose proximity is tracked as activity features (canonical names).
+tracked_pairs:
+  - [kettle, cup]
+  - [spoon, cup]
+  - [spoon, container]
+  - [container, cup]
+  - [jug, cup]

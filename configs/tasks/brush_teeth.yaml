@@ -1,0 +1,36 @@
+# Example secondary routine built from generic evidence: brushing is detected as the
+# toothbrush being "used" (held near the face, see configs/interaction_rules.yaml).
+id: brush_teeth
+title: Brush teeth
+title_progressive: brushing your teeth
+start_message: "Time to brush your teeth. First: {instruction}"
+finish_message: "All done. Well brushed!"
+finish_with_issues_message: "Please brush your teeth before you finish."
+search_timeout_s: 5.0
+steps:
+  - id: take_brush
+    title: Pick up the toothbrush
+    verb: picking up the toothbrush
+    instruction: pick up your toothbrush
+    evidence: {activities: [picking_up_object], objects: [toothbrush]}
+    target_objects: [toothbrush]
+  - id: brush
+    title: Brush for two minutes
+    verb: brushing
+    instruction: brush your teeth
+    # the brushing activity (toothbrush at the mouth, back-and-forth motion); it completes when the
+    # brushing segment ends. (The plain "toothbrush near the face" relation fired while the hand was
+    # still on its way to the mouth, before the pick-up step had completed.)
+    evidence: {activities: [brushing_teeth], objects: [toothbrush]}
+    target_objects: [toothbrush]
+  - id: put_back
+    title: Put the toothbrush back
+    verb: putting the toothbrush back
+    instruction: put the toothbrush back
+    terminal: true
+    evidence: {activities: [placing_object], objects: [toothbrush]}
+    target_objects: [toothbrush]
+activity_verbs:
+  brushing_teeth: brushing your teeth
+  picking_up_object: picking something up
+  placing_object: putting something down

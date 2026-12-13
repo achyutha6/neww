@@ -1,0 +1,362 @@
+"""Task assistant on the live monitor's frames: Make tea, Brush teeth, Take medicine.
+
+The fall monitor owns the camera. After it has processed a frame (pose, fall logic, body
+actions) it hands the frame to this lane, which keeps only the newest one and runs the
+existing task pipeline on it in its own thread: person/object detection and tracking,
+hand landmarks, hand-object interactions, activity recognition, the task state machine,
+the optional VLM check (offline mock by default) and the feedback manager.
+
+Priority: the fall alarm always wins. The lane pauses completely while any fall episode,
+the siren or a test alarm is active, backs off when the fall lane slows below
+``min_fall_fps``, and its voice is played only while no fall episode is active, through a
+separate speech queue, so it can never delay, replace or mute a fall warning.
+
+Timing: the task pipeline counts frames, so the lane runs at a fixed nominal rate
+(``tasks.fps``, default 5; capped per routine by ``tasks.routine_fps``, e.g. 2 for brushing and
+medicine) and the activity windows are scaled to it (1.33 s windows as in the 15 fps offline
+pipeline). Objects are detected at most every ``detect_interval_s`` and
+hands every ``hands_interval_s`` (real time; tracked or reused in between), and
+``max_cpu_share`` caps how much of the time the lane may be busy. Timestamps are real time.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+
+from hbu.config import Config
+from hbu.pipeline import PerceptionStage, Pipeline
+from hbu.safety.config import TasksCfg
+from hbu.schemas import FrameContext, PersonState
+
+log = logging.getLogger(__name__)
+
+SPOKEN = ("safety", "correction", "guidance")  # descriptive captions are shown, not spoken
+BASE_FPS = 15.0  # rate the activity windows and the classifier were designed for
+
+
+def routine_titles(cfg: Config) -> dict[str, str]:
+    from hbu.assist.task_guidance import list_routines
+
+    return {k: r.title for k, r in list_routines(cfg.path(cfg.assist.tasks_dir)).items()}
+
+
+def lane_config(
+    cfg: Config,
+    routine: str,
+    task_fps: float,
+    imgsz: int | None = None,
+    vlm: list[str] | None = None,
+    detect_stride: int = 1,
+    detect_interval_s: float = 0.0,
+    hands_interval_s: float = 0.0,
+) -> Config:
+    """The offline task pipeline's settings, scaled to the live lane's nominal rate."""
+    k = task_fps / BASE_FPS  # every frame count below means the same real time as at 15 fps
+
+    def frames(n: int, low: int = 1) -> int:
+        return max(low, int(round(n * k)))
+
+    a, m, tr, it = cfg.activity, cfg.motion, cfg.tracker, cfg.interaction
+    return cfg.updated(
+        {
+            "assist": {"active_task": routine, "modalities": {"audio": False}},
+            "output": {"save_audio": False, "save_video": False},
+            "video": {"fps_target": task_fps},
+            "activity": {"window_size": frames(a.window_size, 4), "stride": frames(a.stride)},
+            "motion": {
+                "window": frames(m.window, 6),
+                "still_speed": m.still_speed / k,  # per-frame displacement grows as the rate drops
+                "periodicity_min_lag": frames(m.periodicity_min_lag, 2),
+                "periodicity_max_lag": frames(m.periodicity_max_lag, 4),
+            },
+            "tracker": {
+                "history_len": frames(tr.history_len, 10),
+                "ghost_frames": frames(tr.ghost_frames, 2),
+                "velocity_frames": frames(tr.velocity_frames, 2),
+            },
+            "interaction": {
+                "min_start_frames": frames(it.min_start_frames),
+                "min_end_frames": frames(it.min_end_frames),
+            },
+            "perception": {
+                "mode": "real",
+                "imgsz": imgsz or cfg.perception.imgsz,
+                "detect_stride": detect_stride,
+                "detect_interval_s": detect_interval_s,
+            },
+            "hands": {"interval_s": hands_interval_s},
+            "pose": {"enabled": False},  # body keypoints come from the fall lane (shared)
+            "vlm": {"backends": list(vlm) if vlm is not None else ["mock"]},  # offline by default
+        }
+    )
+
+
+class SharedPosePerception(PerceptionStage):
+    """Wraps the task pipeline's perception and attaches the fall lane's body keypoints to the
+    persons it found (by box overlap), so the pose model runs once for both lanes."""
+
+    name = "perception"
+
+    def __init__(self, inner: PerceptionStage, pose_persons: Callable[[], list[PersonState]], min_iou: float = 0.3):
+        self.inner = inner
+        self.pose_persons = pose_persons
+        self.min_iou = min_iou
+
+    def start(self, source, run_dir) -> None:
+        self.inner.start(source, run_dir)
+
+    def process(self, ctx: FrameContext, frame: np.ndarray | None) -> None:
+        self.inner.process(ctx, frame)
+        posed = [p for p in self.pose_persons() if p.pose is not None]
+        for p in ctx.persons:
+            if p.pose is not None or not posed:
+                continue
+            ious = [p.bbox.iou(q.bbox) for q in posed]
+            best = int(np.argmax(ious))
+            if ious[best] >= self.min_iou:
+                p.pose = posed[best].pose
+
+    def finalize(self) -> dict[str, Any]:
+        return self.inner.finalize()
+
+    def close(self) -> None:
+        self.inner.close()
+
+
+class TaskLane:
+    def __init__(
+        self,
+        cfg: Config,
+        tcfg: TasksCfg,
+        quiet: Callable[[], bool],
+        say: Callable[[str], None] | None = None,
+        fall_fps: Callable[[], float] | None = None,
+        pipeline_factory: Callable[[Config], Pipeline] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.cfg, self.tcfg = cfg, tcfg
+        self.quiet = quiet  # True when no fall episode / siren / test alarm is active
+        self.say = say
+        self.fall_fps = fall_fps
+        self.pipeline_factory = pipeline_factory
+        self.clock = clock
+        self.routine: str | None = None
+        self.pipe: Pipeline | None = None
+        self.pose_persons: list[PersonState] = []
+        self._latest: tuple[np.ndarray | None, float] | None = None
+        self._cond = threading.Condition()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.RLock()
+        self._reset_state()
+
+    def _reset_state(self) -> None:
+        self.frame_idx = 0
+        self.last_ctx: FrameContext | None = None
+        self.messages: deque[dict[str, Any]] = deque(maxlen=self.tcfg.max_messages)
+        self.paused = False
+        self.pause_reason = ""
+        self.backoff = 1  # process every n-th submitted frame when the fall lane is slow
+        self._submitted = 0
+        self.proc_times: deque[float] = deque(maxlen=20)
+        self.ts: deque[float] = deque(maxlen=20)
+        self.started_t: float | None = None
+        self.finished_t: float | None = None
+
+    # ------------------------------------------------------------------ control
+    def build(self, routine: str) -> Pipeline:
+        t = self.tcfg
+        lcfg = lane_config(
+            self.cfg,
+            routine,
+            t.fps_for(routine),
+            t.imgsz,
+            t.vlm_backends,
+            t.detect_stride,
+            t.detect_interval_s,
+            t.hands_interval_s,
+        )
+        if self.pipeline_factory is not None:
+            return self.pipeline_factory(lcfg)
+        from hbu.factory import build_perception, build_stages
+        from hbu.perception.vocabulary import load_vocabulary
+
+        perception = SharedPosePerception(build_perception(lcfg, load_vocabulary(lcfg)), lambda: self.pose_persons)
+        return Pipeline(lcfg, build_stages(lcfg, perception=perception), annotator=None)
+
+    def start(self, routine: str, threaded: bool = True) -> dict[str, Any]:
+        titles = routine_titles(self.cfg)
+        if routine not in titles:
+            raise ValueError(f"Unknown routine {routine!r}; choose from {sorted(titles)}")
+        self.stop()
+        with self._lock:
+            self._reset_state()
+            self.routine = routine
+            self.pipe = self.build(routine)
+            self.pipe.start(0, None)  # a camera (int source): real perception
+            self.started_t = None
+        self._stop.clear()
+        if threaded:
+            self._thread = threading.Thread(target=self._loop, name="task-lane", daemon=True)
+            self._thread.start()
+        log.info("Task lane started: %s", routine)
+        return self.status()
+
+    def stop(self) -> None:
+        self._stop.set()
+        with self._cond:
+            self._cond.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+        self._thread = None
+        with self._lock:
+            if self.pipe is not None:
+                try:
+                    self.pipe.finish()
+                finally:
+                    self.pipe.close()
+            self.pipe = None
+            self.routine = None
+
+    @property
+    def fps(self) -> float:
+        """Nominal rate of the running routine (``tasks.routine_fps`` caps it per routine)."""
+        return self.tcfg.fps_for(self.routine)
+
+    @property
+    def running(self) -> bool:
+        return self.routine is not None
+
+    # ------------------------------------------------------------------ frames
+    def submit(self, image: np.ndarray | None, t: float, pose_persons: list[PersonState]) -> None:
+        """Called by the fall lane after each processed frame (never blocks it)."""
+        if not self.running:
+            return
+        self.pose_persons = pose_persons
+        self._submitted += 1
+        with self._cond:
+            self._latest = (image, t)
+            self._cond.notify()
+
+    def _gate(self) -> bool:
+        """True if the lane may process now (fall priority and load shedding)."""
+        if not self.quiet():
+            self.paused, self.pause_reason = True, "paused: fall check in progress"
+            return False
+        self.paused, self.pause_reason = False, ""
+        if self.fall_fps is not None:
+            f = self.fall_fps()
+            if 0 < f < self.tcfg.min_fall_fps:
+                self.backoff = min(8, self.backoff + 1)
+            elif self.backoff > 1 and f >= self.tcfg.min_fall_fps * 1.25:
+                self.backoff -= 1
+        return self._submitted % self.backoff == 0
+
+    def step(
+        self, image: np.ndarray | None, t: float, frame_size: tuple[int, int] | None = None
+    ) -> FrameContext | None:
+        """Process one frame now (tests call this directly with explicit timestamps)."""
+        with self._lock:
+            if self.pipe is None:
+                return None
+            started = time.perf_counter()
+            ctx = self.pipe.process_frame(image, self.frame_idx, t, frame_size)
+            self.frame_idx += 1
+            self.last_ctx = ctx
+            self.started_t = t if self.started_t is None else self.started_t
+            self.proc_times.append(time.perf_counter() - started)
+            self.ts.append(t)
+            for fb in ctx.feedback:
+                self.messages.append({"t": round(t, 1), "text": fb.text, "category": fb.category})
+                if self.say is not None and self.tcfg.speak and fb.category in SPOKEN and self.quiet():
+                    self.say(fb.text)
+            if ctx.task is not None and ctx.task.finished and self.finished_t is None:
+                self.finished_t = t
+            return ctx
+
+    def min_gap(self) -> float:
+        """Shortest time between two lane frames: the nominal rate, stretched by the CPU cap
+        (busy at most ``max_cpu_share`` of the time, from the measured processing time)."""
+        gap = 1.0 / max(0.5, self.fps)
+        share = self.tcfg.max_cpu_share
+        if 0 < share < 1 and self.proc_times:
+            gap = max(gap, (sum(self.proc_times) / len(self.proc_times)) / share)
+        return gap
+
+    def _loop(self) -> None:
+        last = -1e9
+        while not self._stop.is_set():
+            with self._cond:
+                if self._latest is None:
+                    self._cond.wait(timeout=0.5)
+                item, self._latest = self._latest, None
+            if item is None:
+                continue
+            now = self.clock()
+            if now - last < self.min_gap() or not self._gate():
+                continue  # newest frame dropped: load shedding / fall priority
+            last = now
+            try:
+                self.step(item[0], item[1])
+            except Exception:  # a task-lane error must never affect fall monitoring
+                log.exception("Task lane error")
+                self._stop.wait(1.0)
+
+    # ------------------------------------------------------------------ status
+    def _machine(self):
+        if self.pipe is None:
+            return None
+        return getattr(self.pipe.stages[-1], "machine", None)
+
+    def status(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"running": self.running, "routine": self.routine, "routines": routine_titles(self.cfg)}
+        if not self.running:
+            return out
+        machine = self._machine()
+        ctx = self.last_ctx
+        hand_object = None
+        if ctx is not None:
+            held = [i for i in ctx.interactions if i.relation in ("using", "holding")]
+            near = [i for i in ctx.interactions if i.relation in ("touching", "near")]
+            best = (held or near or [None])[0]
+            if best is not None:
+                hand_object = f"{best.relation} {best.object_label.replace('_', ' ')}"
+        span = (self.ts[-1] - self.ts[0]) if len(self.ts) > 1 else 0.0
+        fps = (len(self.ts) - 1) / span if span > 0 else 0.0
+        slow = None
+        if span >= 10 and not self.paused and fps < 0.6 * self.fps:
+            slow = (
+                f"The task assistant runs slower than planned ({fps:.1f} of {self.fps:g} frames/s): "
+                "step messages may come late. Close other programs."
+            )
+        current = machine.current_step() if machine and not machine.status.finished else None
+        task = machine.status.to_dict() if machine else None
+        out.update(
+            {
+                "title": machine.routine.title if machine else self.routine,
+                "task": task,
+                "finished": bool(task and task.get("finished")),
+                "next_instruction": None if current is None else f"Next: {current.instruction}.",
+                "issues": task.get("issues", []) if task else [],
+                "messages": list(self.messages)[-8:],
+                "activity": ctx.activity.activity_label if ctx and ctx.activity else None,
+                "hand_object": hand_object,
+                "paused": self.paused,
+                "pause_reason": self.pause_reason,
+                "fps": round(fps, 1),
+                "slow_warning": slow,
+                "process_ms": round(1000 * sum(self.proc_times) / len(self.proc_times)) if self.proc_times else None,
+                "backoff": self.backoff,
+                "nominal_fps": self.fps,
+                "max_fps": round(1.0 / self.min_gap(), 1),  # after the CPU cap
+                "frames": self.frame_idx,
+            }
+        )
+        return out
