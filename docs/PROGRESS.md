@@ -330,3 +330,8 @@ perception) because no real labelled clips exist yet.
 - `CameraSource` (hbu/live/camera.py) now tries, on Windows, `live.camera_backend` first, then DSHOW, MSMF, default; discards `live.camera_warmup_frames` (5) frames; accepts a backend only after a usable frame (kept, not wasted); logs the backend; status gives `camera_backend` and, while reconnecting, `camera_error` (why each backend failed); the live page shows both.
 - Reported only, unchanged: the ~66 s monitor restarts are the launcher watchdog (camera "reconnecting" > 60 s, checked every 5 s); "not enough matching points" is the ultralytics BoT-SORT camera-motion estimate in the pose tracker on featureless frames (harmless).
 - Tests: tests/test_camera.py (7, fake capture). ruff clean, fast 350, slow 3, Vitest 16.
+
+## Client requirements, Step 5: History in words (C3): 2026-12-21
+- History shows an "In words" card above the chart and table: one paragraph for the chosen period (days monitored, total and longest day, time per activity group over all days, reminders and notes, "observations from the camera, not a diagnosis") and one per day (monitored time, time per activity group largest first, active share, reminders and notes; "not monitored" for empty days).
+- Built in the browser (`dayText`, `periodText`, `minutesText` in frontend/src/status.ts) from the same rows as the table, so every number is a table value (an hour or more is also written as "1 h 30 min (90 min)"). The plan listed a server-side builder; client side avoids a second copy of the grouping.
+- Tests: 2 new Vitest cases (exact wording, numbers match the table, no health words). ruff clean, fast 350, slow 3, Vitest 18.

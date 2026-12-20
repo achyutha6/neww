@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { eventRows, historyRows, HISTORY_COLOURS, HISTORY_GROUPS, issueText, validateTimers, view } from "./status";
+import {
+  dayText, eventRows, historyRows, HISTORY_COLOURS, HISTORY_GROUPS, issueText, minutesText, periodText, validateTimers, view,
+} from "./status";
 
 const base = { state: "MONITORING", running: true, wanted: true, camera: "ok", warnings: [], test: false };
 
@@ -65,6 +67,54 @@ describe("history rows", () => {
     expect(r.activeShare).toBe("29%");
     expect([r.reminders, r.notes]).toEqual([1, 1]);
     expect(HISTORY_COLOURS).toHaveLength(HISTORY_GROUPS.length);
+  });
+});
+
+describe("history in words (C3)", () => {
+  const hours = (h: number, secs: number) => [...Array(h).fill(0), secs, ...Array(23 - h).fill(0)];
+  const day1 = {
+    date: "2026-12-14",
+    seconds: { walking: 600, sitting: 1200, using_phone: 300 },
+    seen_by_hour: hours(9, 2100), active_by_hour: hours(9, 600),
+    events: [{ kind: "prompt" }, { kind: "less_active" }],
+  };
+  const day2 = {
+    date: "2026-12-15",
+    seconds: { sitting: 4500, working_at_computer: 900 },
+    seen_by_hour: hours(10, 5400), active_by_hour: hours(10, 0), events: [{ kind: "prompt" }, { kind: "prompt" }],
+  };
+  const empty = { date: "2026-12-16", seconds: {}, seen_by_hour: hours(0, 0), active_by_hour: hours(0, 0), events: [] };
+  const rows = historyRows([day1, day2, empty]);
+
+  it("describes a day with the table's numbers", () => {
+    expect(dayText(rows[0])).toBe(
+      "2026-12-14: monitored for 35 min. Time by activity: sitting 20 min, active (walking, standing) 10 min and " +
+        "on the phone 5 min. Active for 29% of the monitored time. 1 reminder and 1 note.",
+    );
+    expect(dayText(rows[1])).toBe(
+      "2026-12-15: monitored for 1 h 30 min (90 min). Time by activity: sitting 1 h 15 min (75 min) and " +
+        "at the computer 15 min. Active for 0% of the monitored time. 2 reminders and no notes.",
+    );
+    expect(dayText(rows[2])).toBe("2026-12-16: not monitored.");
+    // every minute value in the text is a cell of the table ("1 h 30 min" is followed by the table's "(90 min)")
+    for (const r of rows.slice(0, 2)) {
+      for (const n of dayText(r).matchAll(/(?<!h )\b(\d+(?:\.\d+)?) min\b/g)) {
+        expect([...r.groups, r.monitored]).toContain(Number(n[1]));
+      }
+    }
+  });
+
+  it("sums the period over monitored days, without health judgements", () => {
+    const t = periodText(rows, 7);
+    expect(t).toBe(
+      "In the last 7 days, 2 days were monitored, 2 h 5 min (125 min) in total (longest: 2026-12-15, 1 h 30 min (90 min)). " +
+        "Time by activity, all days together: sitting 1 h 35 min (95 min), at the computer 15 min, " +
+        "active (walking, standing) 10 min and on the phone 5 min. 3 reminders and 1 note. " +
+        "These are observations from the camera, not a diagnosis.",
+    );
+    expect(t).not.toMatch(/health|risk|symptom|abnormal|decline/i);
+    expect(periodText([rows[2]], 14)).toBe("No monitoring was recorded in the last 14 days.");
+    expect(minutesText(12.5)).toBe("12.5 min");
   });
 });
 

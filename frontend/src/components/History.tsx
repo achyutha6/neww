@@ -1,7 +1,7 @@
-// History: minutes per activity per day (stacked bars + table), reminders and notes, saved records.
+// History: in words, minutes per activity per day (stacked bars + table), reminders and notes, saved records.
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { HISTORY_COLOURS, HISTORY_GROUPS, historyRows, pretty, type HistoryRow, type Json } from "../status";
+import { dayText, HISTORY_COLOURS, HISTORY_GROUPS, historyRows, periodText, pretty, type HistoryRow, type Json } from "../status";
 import { Records } from "./Records";
 import { Card, Notice } from "./ui";
 
@@ -29,6 +29,10 @@ export function History() {
         <Card><p className="muted" style={{ margin: 0 }}>No activity recorded yet.</p></Card>
       ) : data && (
         <div className="stack">
+          <Card label="In words" icon="message">
+            <p style={{ marginTop: 0, lineHeight: 1.6 }}>{periodText(rows, days)}</p>
+            {rows.map((r) => <p key={r.day} className="small" style={{ margin: "6px 0 0", lineHeight: 1.6 }}>{dayText(r)}</p>)}
+          </Card>
           <Card label="Minutes per activity" icon="chart"><StackedBars rows={rows} /></Card>
           <Card label="By day" icon="list">
             <div className="table-wrap">

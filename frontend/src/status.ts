@@ -126,6 +126,64 @@ export function historyRows(days: Json[]): HistoryRow[] {
   });
 }
 
+// ---------------------------------------------------------------------- history in words (C3)
+// Built from the same rows as the table, so every number in the text is one the table shows.
+// Plain observations only: no health judgement.
+
+const GROUP_WORDS = ["active (walking, standing)", "sitting", "at the computer", "on the phone", "reading", "lying down"];
+
+/** Minutes as the table shows them; an hour or more also in hours and minutes. */
+export function minutesText(m: number): string {
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = Math.round(m - 60 * h);
+  return r ? `${h} h ${r} min (${m} min)` : `${h} h (${m} min)`;
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function listGroups(groups: number[]): string {
+  const parts = groups
+    .map((m, i) => [m, i] as const)
+    .filter(([m]) => m > 0)
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .map(([m, i]) => `${GROUP_WORDS[i]} ${minutesText(m)}`);
+  if (parts.length === 0) return "";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+}
+
+function promptsText(reminders: number, notes: number): string {
+  if (!reminders && !notes) return "No reminders or notes.";
+  const r = reminders ? plural(reminders, "reminder", "reminders") : "no reminders";
+  const n = notes ? plural(notes, "note", "notes") : "no notes";
+  return `${r[0].toUpperCase()}${r.slice(1)} and ${n}.`;
+}
+
+export function dayText(r: HistoryRow): string {
+  if (!r.monitored) return `${r.day}: not monitored.`;
+  const groups = listGroups(r.groups);
+  return [
+    `${r.day}: monitored for ${minutesText(r.monitored)}.`,
+    groups ? `Time by activity: ${groups}.` : "No activity was recorded.",
+    `Active for ${r.activeShare} of the monitored time.`,
+    promptsText(r.reminders, r.notes),
+  ].join(" ");
+}
+
+export function periodText(rows: HistoryRow[], days: number): string {
+  const seen = rows.filter((r) => r.monitored > 0);
+  if (seen.length === 0) return `No monitoring was recorded in the last ${days} days.`;
+  const total = round1(sum(seen.map((r) => r.monitored)));
+  const groups = HISTORY_GROUPS.map((_, i) => round1(sum(seen.map((r) => r.groups[i]))));
+  const top = [...seen].sort((a, b) => b.monitored - a.monitored || a.day.localeCompare(b.day))[0];
+  return [
+    `In the last ${days} days, ${plural(seen.length, "day was", "days were")} monitored, ${minutesText(total)} in total` +
+      (seen.length > 1 ? ` (longest: ${top.day}, ${minutesText(top.monitored)}).` : "."),
+    groups.some((m) => m > 0) ? `Time by activity, all days together: ${listGroups(groups)}.` : "No activity was recorded.",
+    promptsText(sum(seen.map((r) => r.reminders)), sum(seen.map((r) => r.notes))),
+    "These are observations from the camera, not a diagnosis.",
+  ].join(" ");
+}
+
 export const ISSUE_TEXT: Record<string, string> = {
   missed: "Skipped", out_of_order: "Out of order", done_late: "Done late", repeated: "Repeated",
 };
