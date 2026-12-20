@@ -18,7 +18,9 @@ from typing import Any
 
 import numpy as np
 
-from hbu.config import Config
+from hbu.assist.strings import Strings
+from hbu.assist.summary import ObjectTally, summarize
+from hbu.config import Config, load_yaml
 from hbu.schemas import FrameContext
 from hbu.utils.logging import to_jsonable, write_json
 from hbu.utils.timing import StageTimer
@@ -164,6 +166,23 @@ class Pipeline:
         for s in self.stages:
             s.close()
 
+    def video_summary(
+        self, extra: dict[str, Any], fps: float, n_frames: int, tally: ObjectTally, synthetic: bool
+    ) -> dict[str, Any]:
+        """The plain-text summary of a whole analysis (requirement 10), from recorded facts only."""
+        cfg = self.cfg
+        specs = (load_yaml(cfg.path(cfg.activity.activities_file)) or {}).get("activities", {})
+        return summarize(
+            [to_jsonable(e) for e in extra.get("activity_events", [])],
+            fps,
+            n_frames,
+            specs,
+            Strings(cfg.path(cfg.assist.strings_dir), cfg.assist.language),
+            objects=tally.steady(fps, cfg.assist.summary_min_object_s),
+            task=extra.get("task"),
+            synthetic=synthetic,
+        )
+
     # ------------------------------------------------------------------ whole video
     def run(
         self,
@@ -189,6 +208,7 @@ class Pipeline:
 
         writer = VideoWriter(run_dir / "annotated.mp4", out_fps) if save_video else None
         frame_log: list[dict[str, Any]] = []
+        tally = ObjectTally()
         self.start(source, run_dir)
         n = 0
         perception_source = "real"
@@ -196,6 +216,7 @@ class Pipeline:
             for pkt in iter_frames(source, cfg.video.fps_target, cfg.video.resize_width, cfg.video.max_frames):
                 ctx = self.process_frame(pkt.frame, pkt.frame_idx, pkt.timestamp)
                 perception_source = ctx.perception_source
+                tally.add(ctx)
                 if writer is not None:
                     writer.write(self.annotate(pkt.frame, ctx))
                 if keep_frame_log:
@@ -208,6 +229,7 @@ class Pipeline:
                 writer.close()
             extra = self.finish()
         timing = self.timer.report()
+        extra["video_summary"] = self.video_summary(extra, out_fps, n, tally, perception_source == "synthetic")
         log_data: dict[str, Any] = {
             "meta": {
                 "source": str(source),
@@ -226,7 +248,7 @@ class Pipeline:
         }
         log_path = run_dir / "log.json"
         write_json(log_path, log_data)
-        summary = {k: v for k, v in extra.items() if k in ("activity_events", "task", "feedback")}
+        summary = {k: v for k, v in extra.items() if k in ("video_summary", "activity_events", "task", "feedback")}
         log.info("Processed %d frames at %.1f FPS -> %s", n, timing["fps"], run_dir)
         return RunResult(
             run_dir=run_dir,

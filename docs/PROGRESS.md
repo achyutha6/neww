@@ -311,3 +311,10 @@ perception) because no real labelled clips exist yet.
 - Evaluation reports `unclear_rate` and `accuracy_decided` (unclear counts as wrong in accuracy). Quick run, SYNTHETIC: all accuracies identical before/after, unclear rate 0.000 (simulated sessions never hide the hands). docs/EVALUATION.md not regenerated.
 - Fixed a Step 1 side effect: evaluate.py and compare_prompts.py relied on make_tea as the default; they now name it.
 - Tests: 5 new or updated (activity, assist, vlm). Full run: ruff clean, fast 330 passed, slow 3 passed, Vitest 16 passed. CLAUDE.md test rule: full suite after every step; fall checks and >= 4 fps after Steps 6, 7, 8, 9, 11.
+
+## Client requirements, Step 3: text summary of a video analysis (requirement 10, C4): 2026-12-20
+- New `hbu/assist/summary.py`: one paragraph per analysis from recorded facts only: length, SYNTHETIC note, activities in order (repeats merged, idle/unclear left out of the sequence), objects seen >= `assist.summary_min_object_s` (1 s), idle time, unclear time (and "hands not visible" when that was the cause), routine steps done and missed when a routine ran.
+- Object names follow the Step 2 rule: a guessed name (bottle taken for the kettle) is given by its detector label until confirmed; an activity names its held object only if that object was seen steadily. Words per activity: `summary` / `summary_generic` in activities.yaml; sentences in strings/en.yaml.
+- `Pipeline.run` stores it as `video_summary` in log.json and the job result; Video analysis shows it at the top of the results.
+- Hand check: tea_normal / tea_skip_step (SYNTHETIC) paragraphs match their timelines (skip_step: "4 of 5 steps done. Missed: Stir the tea."). The drawn clip with real models: "unclear for 35 s ... hands not visible", idle 4 s, matching its segments.
+- No scene labels ("preparing food") until the Step 15 definitions. Tests: tests/test_summary.py (5) + pipeline check; ruff clean, fast 335, slow 3, Vitest 16 passed.

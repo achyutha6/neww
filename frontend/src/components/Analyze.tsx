@@ -92,6 +92,11 @@ function Results({ jobId, data }: { jobId: string; data: Json }) {
   return (
     <div className="stack" style={{ marginTop: 20 }}>
       {meta.synthetic_perception && <Notice kind="info">Perception for this run was simulated from the synthetic scene's ground truth.</Notice>}
+      {data.video_summary?.text && (
+        <Card label="Summary" icon="message">
+          <p style={{ margin: 0, lineHeight: 1.6 }}>{data.video_summary.text}</p>
+        </Card>
+      )}
       <div className="metrics">
         <Metric label="Frames" value={meta.frames ?? 0} />
         <Metric label="Processing speed" value={data.timing?.fps ?? 0} unit="fps" />

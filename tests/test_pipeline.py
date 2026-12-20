@@ -16,3 +16,7 @@ def test_pipeline_end_to_end_on_synthetic_video(cfg, tea_sample, tmp_path):
     assert data["meta"]["frames"] == 120
     assert len(data["frames"]) == 120
     assert "perception" in data["timing"]["stages"]
+    # requirement 10: a plain-text summary is stored with every analysis
+    summary = data["video_summary"]
+    assert summary["text"].startswith("The video lasts 8 s.") and "SYNTHETIC" in summary["text"]
+    assert result.summary["video_summary"]["text"] == summary["text"]

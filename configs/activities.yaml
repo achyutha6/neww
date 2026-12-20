@@ -8,6 +8,7 @@
 #         that are not met cut the score sharply.
 #   evidence: shown to the user/VLM when the cue holds; {dur} = seconds within the window.
 #   phrase: user-friendly sentence; {object} is filled with the main object.
+#   summary / summary_generic: words for the video summary; {object} is the held object (only when detected).
 #   objects: the canonical objects involved (used for participants and VLM prompts).
 #
 # To add an activity: add an entry here (and optionally labelled clips in
@@ -19,6 +20,8 @@ activities:
     description: Pouring water from the kettle or a jug into the cup.
     phrase: "You are pouring into the {object}."
     phrase_generic: "You are pouring something."
+    summary: "pouring with the {object}"
+    summary_generic: "pouring"
     objects: [kettle, jug, cup]
     main_object: cup
     min_duration_s: 1.0
@@ -32,6 +35,8 @@ activities:
     description: Adding tea, sugar or milk to the cup with a spoon.
     phrase: "You are adding something to the {object} with the spoon."
     phrase_generic: "You are adding something."
+    summary: "adding something with the {object}"
+    summary_generic: "adding something"
     objects: [spoon, container, cup]
     main_object: cup
     min_duration_s: 1.0
@@ -45,6 +50,8 @@ activities:
     description: Stirring the tea with a spoon.
     phrase: "You are stirring the {object}."
     phrase_generic: "You are stirring."
+    summary: "stirring with the {object}"
+    summary_generic: "stirring"
     objects: [spoon, cup]
     main_object: tea
     min_duration_s: 1.0
@@ -58,6 +65,8 @@ activities:
     description: Drinking from the cup.
     phrase: "You are drinking from the {object}."
     phrase_generic: "You are drinking."
+    summary: "drinking from the {object}"
+    summary_generic: "drinking"
     objects: [cup]
     main_object: cup
     min_duration_s: 1.0
@@ -69,6 +78,7 @@ activities:
   taking_pill:
     description: Bringing a pill to the mouth (an empty pinching hand at the face, no cup held).
     phrase: "You are taking your pill."
+    summary: "taking a pill"
     objects: [pill_bottle]
     main_object: none
     min_duration_s: 0.6
@@ -80,6 +90,7 @@ activities:
   brushing_teeth:
     description: Brushing the teeth (the toothbrush held at the mouth, moved back and forth).
     phrase: "You are brushing your teeth."
+    summary: "brushing teeth"
     objects: [toothbrush]
     main_object: toothbrush
     min_duration_s: 1.0
@@ -92,6 +103,8 @@ activities:
     description: Reaching for and picking up an object.
     phrase: "You are picking up the {object}."
     phrase_generic: "You are picking something up."
+    summary: "picking up the {object}"
+    summary_generic: "picking something up"
     objects: []
     main_object: held
     min_duration_s: 0.5
@@ -105,6 +118,8 @@ activities:
     description: Putting an object down on the table.
     phrase: "You put the {object} down."
     phrase_generic: "You put something down."
+    summary: "putting the {object} down"
+    summary_generic: "putting something down"
     objects: []
     main_object: held
     min_duration_s: 0.5

@@ -202,6 +202,7 @@ class AssistCfg(_Section):
     dedup_window_s: float = 20.0
     safety_cooldown_s: float = 6.0
     descriptive_interval_s: float = 10.0
+    summary_min_object_s: float = 1.0  # video summary lists objects seen at least this long
     safety_rules_file: str = "configs/safety_rules.yaml"
     tasks_dir: str = "configs/tasks"
     active_task: str = ""

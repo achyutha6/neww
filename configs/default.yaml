@@ -147,6 +147,7 @@ assist:
   dedup_window_s: 20.0         # identical messages are not repeated within this window
   safety_cooldown_s: 6.0
   descriptive_interval_s: 10.0 # descriptive messages at most this often
+  summary_min_object_s: 1.0    # video summary: list objects seen at least this long in total
   safety_rules_file: configs/safety_rules.yaml
   tasks_dir: configs/tasks
   active_task: ''              # '' = no routine (C1); routines stay available by name
