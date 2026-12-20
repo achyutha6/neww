@@ -109,7 +109,9 @@ class AssistFeedbackStage(FeedbackStage):
                 self.descriptions.append(
                     {"frame_idx": ctx.frame_idx, "timestamp": round(ctx.timestamp, 2), **desc.to_dict()}
                 )
-            if label and label != "idle" and desc.text:
+            # idle and unclear are recorded as descriptions (and in summaries) but never prompted:
+            # "unclear" would otherwise be said every time the hands leave the view.
+            if label and label not in ("idle", "unclear") and desc.text:
                 cands.append(Candidate(desc.text, "descriptive", f"activity_{label}"))
         sem = ctx.semantic
         if sem is not None and sem.assistance_suggestion and sem.backend not in ("mock", "none"):

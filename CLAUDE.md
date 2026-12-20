@@ -29,7 +29,8 @@ Flagship scenario: **making tea** (demo, task guidance, synthetic data, separate
 - Read only what you need (grep first, line ranges).
 - Show command output as the last 15 lines or failures only.
 - No long explanations; reuse existing code (schemas, feedback manager, VLM engine, overlay, API, UI).
-- Run only tests for changed modules, plus the full fast suite once at the end of a stage; skip slow tests until the end.
+- Run only the tests related to the changed modules after each step. Run the full suite (fast + slow + frontend)
+  only after Steps 5, 10, 14 and 18 of `docs/IMPLEMENTATION_PLAN.md`, or when asked.
 - After each stage write at most 10 lines to `docs/PROGRESS.md`. Final report max 12 lines.
 - If the user sends "resume", continue from `docs/PROGRESS.md`.
 

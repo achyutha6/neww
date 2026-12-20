@@ -21,6 +21,7 @@ CATEGORICAL = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17",
 SEQ_BLUE = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
 INK, INK_2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 NEUTRAL = "#b4b4b4"
+UNCLEAR_GREY = "#dcdcdc"  # "cannot tell": lighter than idle, never a series hue
 
 # Fixed activity -> slot mapping so every figure colors an activity the same way.
 ACTIVITY_ORDER = ["pouring", "adding_ingredient", "stirring", "drinking", "picking_up_object", "placing_object", "idle"]
@@ -29,6 +30,8 @@ ACTIVITY_ORDER = ["pouring", "adding_ingredient", "stirring", "drinking", "picki
 def activity_color(label: str) -> str:
     if label == "idle":
         return NEUTRAL
+    if label == "unclear":
+        return UNCLEAR_GREY
     if label in ACTIVITY_ORDER:
         return CATEGORICAL[ACTIVITY_ORDER.index(label)]
     return CATEGORICAL[7]

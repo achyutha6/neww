@@ -40,6 +40,7 @@ class FrameRecord:
     person_aspect: float = 0.0
     person_speed: float = 0.0
     n_interactions: int = 0
+    hands: int = 0  # hands visible in this frame
 
 
 class FeatureExtractor:
@@ -120,6 +121,7 @@ class FeatureExtractor:
             rec.motion = {k: float(getattr(m, k)) for k in MOTION_KEYS}
             rec.motion["vertical"] = m.vertical
         rec.poses = [h.pose_label for h in ctx.hands]
+        rec.hands = len(ctx.hands)
         for e in ctx.interaction_events:
             rel = e.interaction.relation
             if (e.kind == "started" and rel in HOLD_RELATIONS) or (
@@ -183,6 +185,9 @@ class FeatureExtractor:
         f["person_aspect"] = float(np.mean([rec.person_aspect for rec in records]))
         f["person_speed"] = float(np.mean([rec.person_speed for rec in records]))
         f["n_interactions"] = float(np.mean([rec.n_interactions for rec in records]))
+        # Share of frames with a visible hand. Not in feature_names (the trained classifier stays
+        # valid); the activity stage uses it to say "unclear" instead of guessing.
+        f["hand_visible"] = sum(rec.hands > 0 for rec in records) / n
         return f
 
     def vector(self, features: dict[str, float]) -> np.ndarray:

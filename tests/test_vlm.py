@@ -100,6 +100,8 @@ def test_proxy_object_flagged_for_confirmation(cfg, builder):
 
 def test_template_selection(cfg, builder):
     assert builder.build(tea_ctx(cfg, conf=0.3), task=None).template == "activity_verification"
+    # "unclear" is no hypothesis to verify: the VLM is asked to describe instead
+    assert builder.build(tea_ctx(cfg, activity="unclear", conf=0.0), task=None).template == "general_description"
     assert builder.build(tea_ctx(cfg, activity="adding_ingredient"), task=None).template == "general_description"
     ctx = tea_ctx(cfg)
     ctx.interactions = [Interaction(1, "right", 1, "kettle", "holding", 0.9, 80, hand_key="p1_right")]

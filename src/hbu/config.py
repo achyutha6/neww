@@ -133,6 +133,7 @@ class ActivityCfg(_Section):
     stride: int = 5
     rule_weight: float = 0.5
     unknown_threshold: float = 0.35
+    min_hand_visible: float = 0.5  # hands seen in less of a window than this = unclear
     min_segment_windows: int = 2
     center_align: bool = True
     classifier_path: str = "models/activity_clf.joblib"

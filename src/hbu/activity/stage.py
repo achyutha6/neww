@@ -45,7 +45,7 @@ class HybridActivityStage(ActivityStage):
             acfg.rule_weight,
             acfg.unknown_threshold,
             acfg.min_segment_windows,
-            spec.get("fallback", "idle"),
+            spec.get("fallback", "unclear"),
             mode,
         )
         self.buffer: deque[FrameRecord] = deque(maxlen=acfg.window_size)
@@ -80,6 +80,11 @@ class HybridActivityStage(ActivityStage):
         if (ctx.frame_idx + 1) % stride == 0 and len(self.buffer) >= stride:
             records = list(self.buffer)
             ranked, evidence, feats = self.analyse_window(records)
+            if feats.get("hand_visible", 1.0) < self.cfg.activity.min_hand_visible:
+                # Hands mostly out of view: no activity can be told apart, so say "unclear"
+                # (an empty scene would otherwise look like resting hands = idle).
+                ranked = []
+                evidence = {self.fusion.fallback: ["hands not visible"]}
             held = self.features.main_held_object(records)
             participants = [f"person#{p.track_id}" for p in ctx.persons]
             objects = [held] if held else []

@@ -303,3 +303,11 @@ perception) because no real labelled clips exist yet.
 - Tests updated, not removed: `test_config` and `test_app` (version, WebSocket stream) now expect no default routine; the stream test still checks `?task=make_tea`. Fast 325 passed, slow 3 passed, Vitest 16 passed, ruff clean.
 - Hand check: a copy of `tea_normal.mp4` without its sidecar, real models, no routine: 1 activity (idle), 0 prompts. The same clip with `--task make_tea` gave 1 activity (idle), 1 prompt, and before this change `--task ""` also gave idle and 0 prompts, so the change does not cause it. The drawn SYNTHETIC clip gives the real detector little to find; a real recording is needed to judge activities.
 - Not changed in this step: the Streamlit developer UIs (`ui.py`, `client_ui.py`) still default to make_tea; the installed HBU in AppData is not updated.
+
+## Client requirements, Step 2: "unclear" instead of guessing (requirement 8): 2026-12-20
+- Low fused score, or hands seen in < `activity.min_hand_visible` (0.5) of a window, gives `unclear` (activities.yaml `fallback`), said as "The activity is unclear."; `idle` now needs hands seen and resting. Before, hidden hands or an empty scene came out as confident idle.
+- `hand_visible` is computed per window outside `feature_names`, so the trained classifier is unchanged. Descriptions name an object only if detected (and a proxy name only once confirmed); new neutral phrases for pouring, adding, stirring, drinking; "pouring water" no longer claims water.
+- "unclear" is recorded in descriptions only, never a spoken or on-screen prompt; the VLM is asked for a description, not to verify "unclear". Unclear is drawn light grey in figures and the UI.
+- Evaluation reports `unclear_rate` and `accuracy_decided` (unclear counts as wrong in accuracy). Quick run, SYNTHETIC: all accuracies identical before/after, unclear rate 0.000 (simulated sessions never hide the hands). docs/EVALUATION.md not regenerated.
+- Fixed a Step 1 side effect: evaluate.py and compare_prompts.py relied on make_tea as the default; they now name it.
+- Tests: 5 new or updated (activity, assist, vlm); related modules 154 passed, ruff clean. CLAUDE.md test rule updated as requested.

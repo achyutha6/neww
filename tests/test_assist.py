@@ -274,3 +274,54 @@ def test_sentence_capitalises_and_ends_with_punctuation():
     assert sentence("your tea is ready. Enjoy!") == "Your tea is ready. Enjoy!"
     assert sentence("  done.  ") == "Done."
     assert sentence("") == ""
+
+
+@pytest.fixture
+def describer(cfg, strings):
+    from hbu.assist.describer import Describer
+
+    specs = load_yaml(cfg.path(cfg.activity.activities_file))["activities"]
+    return Describer(specs, strings, "short", 0.5, 15, 5)
+
+
+def test_unclear_activity_is_said_plainly(describer):
+    ctx = scene(30)
+    ctx.activity = ActivityEvent("unclear", 0.0, 0, 30, evidence=["hands not visible"])
+    assert describer.describe(ctx).text == "The activity is unclear."
+
+
+def test_descriptions_name_only_objects_the_detection_supports(describer):
+    # the kettle is only a guessed name for a detected "bottle": not said until confirmed
+    ctx = scene(30, "picking_up_object", holding=1)
+    assert describer.describe(ctx).text == "You are picking something up."
+    ctx.objects[0].confirmed_label = "kettle"
+    assert describer.describe(ctx).text == "You are picking up the kettle."
+    # a plainly detected cup is named
+    assert describer.describe(scene(30, "drinking", holding=2)).text == "You are drinking from the cup."
+    # stirring's spec object "tea" is never detected, and no cup in view: neutral wording
+    ctx = scene(30, "stirring", holding=3)
+    ctx.objects = [o for o in ctx.objects if o.label != "cup"]
+    assert describer.describe(ctx).text == "You are stirring."
+
+
+def test_unclear_is_described_but_never_prompted(cfg):
+    """Hands leaving the view must not trigger a spoken or on-screen "unclear" prompt each time;
+    it goes into the descriptions (and so into summaries) only."""
+    from hbu.assist.stage import AssistFeedbackStage
+    from hbu.perception.vocabulary import load_vocabulary
+
+    c = cfg.updated({"assist": {"active_task": "", "modalities": {"audio": False}}})
+    stage = AssistFeedbackStage(c, load_vocabulary(c))
+    stage.start(None, None)
+    prompts: list[str] = []
+    for i, label in enumerate(["unclear", "picking_up_object", "unclear", "drinking", "unclear"]):
+        frame = i * 15 * 30  # 30 s apart: no rate limit hides a prompt
+        ctx = scene(frame, label if label != "unclear" else None, holding=2 if label != "unclear" else None)
+        if label == "unclear":
+            ctx.activity = ActivityEvent("unclear", 0.0, frame, frame, evidence=["hands not visible"])
+        stage.process(ctx, None)
+        prompts += [fb.text for fb in ctx.feedback]
+    said = [d["text"] for d in stage.descriptions]
+    assert said.count("The activity is unclear.") == 3
+    assert not any("unclear" in p.lower() for p in prompts)
+    assert "You are drinking from the cup." in prompts  # real activities are still prompted

@@ -104,8 +104,12 @@ def test_smoothing_removes_single_window_flicker():
     assert per_frame[24] == "a" and per_frame[25] == "b"
 
 
-def test_low_scores_fall_back_to_idle():
+def test_low_scores_fall_back_to_unclear():
+    # requirement 8: a low score means "cannot tell" (unclear), not "nothing happening" (idle)
     tf = TemporalFusion(["a", "idle"], 0.5, 0.4, min_windows=1)
+    tf.step(0, 4, [("a", 0.2)], {}, [], [])
+    assert tf.current.label == "unclear"
+    tf = TemporalFusion(["a", "idle"], 0.5, 0.4, min_windows=1, fallback="idle")  # still configurable
     tf.step(0, 4, [("a", 0.2)], {}, [], [])
     assert tf.current.label == "idle"
 
@@ -148,3 +152,37 @@ def test_stage_produces_segments_on_tea_session(cfg, vocab):
         assert needed in labels
     pour = next(e for e in events if e["activity_label"] == "pouring")
     assert pour["evidence"]
+
+
+def test_hidden_hands_or_empty_scene_are_unclear_not_idle(cfg, vocab):
+    """Requirement 8: with the hands out of view (or nobody there) nothing is guessed. Without the
+    hand check an empty scene looks like resting hands and came out as confident 'idle'."""
+    from hbu.activity.dataset import synthetic_contexts
+    from hbu.synthetic import generate_tea_scenario
+
+    sc = generate_tea_scenario("normal")
+    for hide in ("hands", "person"):
+        stage = HybridActivityStage(cfg, vocab, mode="rules", load_classifier=False)
+        stage.start(None, None)
+        for ctx in synthetic_contexts(cfg, vocab, sc, 0):
+            if ctx.frame_idx >= 150:
+                break
+            ctx.interactions, ctx.interaction_events, ctx.free_hands = [], [], []
+            if hide == "person":
+                ctx.persons = []
+            for p in ctx.persons:
+                p.hands = []
+            stage.process(ctx, None)
+            assert ctx.activity_candidates == [] or ctx.frame_idx < cfg.activity.stride
+        events = stage.finalize()["activity_events"]
+        assert [e["activity_label"] for e in events] == ["unclear"], hide
+        assert events[0]["evidence"] == ["hands not visible"]
+
+
+def test_window_reports_hand_visibility_outside_the_classifier_features(cfg, vocab):
+    from hbu.activity.features import REL_TYPES, FrameRecord
+
+    fx = FeatureExtractor(cfg, vocab)
+    recs = [FrameRecord(i, rel={k: set() for k in REL_TYPES}, hands=int(i < 3)) for i in range(4)]
+    assert fx.window_features(recs)["hand_visible"] == pytest.approx(0.75)
+    assert "hand_visible" not in fx.feature_names  # the trained classifier's input is unchanged

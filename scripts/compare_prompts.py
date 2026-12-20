@@ -38,7 +38,11 @@ def keyword_match(text: str, label: str | None) -> bool | None:
 
 
 def run(variant: str, backends: list[str] | None, out_csv: Path) -> list[dict[str, Any]]:
-    overrides: dict[str, Any] = {"vlm": {"async_mode": False}, "assist": {"modalities": {"audio": False}}}
+    # tea sessions run with the tea routine (the app default is no routine since C1)
+    overrides: dict[str, Any] = {
+        "vlm": {"async_mode": False},
+        "assist": {"modalities": {"audio": False}, "active_task": "make_tea"},
+    }
     if backends:
         overrides["vlm"]["backends"] = backends
     cfg = load_config(overrides=overrides)

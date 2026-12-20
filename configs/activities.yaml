@@ -17,7 +17,8 @@
 activities:
   pouring:
     description: Pouring water from the kettle or a jug into the cup.
-    phrase: "You are pouring water into the {object}."
+    phrase: "You are pouring into the {object}."
+    phrase_generic: "You are pouring something."
     objects: [kettle, jug, cup]
     main_object: cup
     min_duration_s: 1.0
@@ -30,6 +31,7 @@ activities:
   adding_ingredient:
     description: Adding tea, sugar or milk to the cup with a spoon.
     phrase: "You are adding something to the {object} with the spoon."
+    phrase_generic: "You are adding something."
     objects: [spoon, container, cup]
     main_object: cup
     min_duration_s: 1.0
@@ -42,6 +44,7 @@ activities:
   stirring:
     description: Stirring the tea with a spoon.
     phrase: "You are stirring the {object}."
+    phrase_generic: "You are stirring."
     objects: [spoon, cup]
     main_object: tea
     min_duration_s: 1.0
@@ -54,6 +57,7 @@ activities:
   drinking:
     description: Drinking from the cup.
     phrase: "You are drinking from the {object}."
+    phrase_generic: "You are drinking."
     objects: [cup]
     main_object: cup
     min_duration_s: 1.0
@@ -121,5 +125,7 @@ activities:
       - {feature: "stillness_ratio", op: ">=", value: 0.5, weight: 0.4, evidence: "hands resting"}
       - {feature: "rel_any:near", op: "<=", value: 0.5, weight: 0.2, evidence: "hands away from objects"}
 
-# Label used when no activity reaches activity.unknown_threshold.
-fallback: idle
+# Label used when no activity reaches activity.unknown_threshold or the hands are not visible
+# (activity.min_hand_visible). It is not an activity: it means "cannot tell" (requirement 8).
+# idle above is different: hands seen, resting, nothing held.
+fallback: unclear

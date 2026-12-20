@@ -6,11 +6,12 @@ import { runJob, samplePretty } from "../jobs";
 import { pretty, type Json } from "../status";
 import { Badge, Card, Checklist, Metric, Notice } from "./ui";
 
-// fixed colour per activity (validated categorical palette; idle is neutral grey)
+// fixed colour per activity (validated categorical palette; idle neutral grey, unclear lighter grey)
 const ACTIVITY_ORDER = ["pouring", "adding_ingredient", "stirring", "drinking", "taking_pill", "brushing_teeth",
   "picking_up_object", "placing_object"];
 const ACTIVITY_COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-const colourOf = (a: string) => (a === "idle" ? "#b3b3b3" : ACTIVITY_COLOURS[ACTIVITY_ORDER.indexOf(a)] ?? "#94a3b8");
+const NEUTRAL: Record<string, string> = { idle: "#b3b3b3", unclear: "#dcdcdc" };
+const colourOf = (a: string) => NEUTRAL[a] ?? ACTIVITY_COLOURS[ACTIVITY_ORDER.indexOf(a)] ?? "#94a3b8";
 
 export function Analyze() {
   const [samples, setSamples] = useState<Json[]>([]);

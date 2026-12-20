@@ -227,6 +227,8 @@ class PromptBuilder:
         moving = dom is not None and dom[1].speed >= 3 * self.still_speed
         if task and task.target_objects and not holding and moving:
             return "object_guidance", {"target": task.target_objects[0]}
+        if act is not None and act.activity_label == "unclear":
+            return "general_description", {}  # no hypothesis to verify: ask what is happening
         if act is None or act.confidence < self.low_confidence:
             return "activity_verification", {"hypothesis": (act.activity_label if act else "idle").replace("_", " ")}
         return "general_description", {}

@@ -91,7 +91,8 @@ activity:
   window_size: 20              # frames per feature window
   stride: 5
   rule_weight: 0.5             # fusion weight of the rule engine (classifier gets 1 - this)
-  unknown_threshold: 0.35      # fused score below this = idle/unknown
+  unknown_threshold: 0.35      # fused score below this = unclear (requirement 8: no guessing)
+  min_hand_visible: 0.5        # hands seen in less than this share of a window = unclear
   min_segment_windows: 2       # windows a new label must persist before it is accepted
   center_align: true           # attribute each window's label to its centre frames (removes half-window lag)
   classifier_path: models/activity_clf.joblib

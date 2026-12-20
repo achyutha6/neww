@@ -77,7 +77,13 @@ MODES = ("rules", "classifier", "hybrid")
 
 # ---------------------------------------------------------------------- helpers
 def offline_cfg(cfg: Config, **extra: Any) -> Config:
-    base = {"vlm": {"async_mode": False}, "assist": {"modalities": {"audio": False}}, "output": {"save_audio": False}}
+    # The tea experiments are defined with the tea routine; since C1 the app default is no routine,
+    # so name it here (callers override it with their own routine, or '' for none).
+    base = {
+        "vlm": {"async_mode": False},
+        "assist": {"modalities": {"audio": False}, "active_task": "make_tea"},
+        "output": {"save_audio": False},
+    }
     for k, v in extra.items():
         base.setdefault(k, {}).update(v)
     return cfg.updated(base)
@@ -146,11 +152,19 @@ def present_labels(y_true: list[str], y_pred: list[str], labels: list[str]) -> l
     return [lbl for lbl in labels if lbl in seen]
 
 
+UNCLEAR = "unclear"  # predicted "cannot tell" (requirement 8); never a ground-truth activity
+
+
 def metrics(y_true: list[str], y_pred: list[str], labels: list[str]) -> dict[str, Any]:
+    """Per-frame metrics. An "unclear" frame counts as wrong in accuracy and F1 (strict) and is
+    reported on its own: unclear_rate, and accuracy over the frames that were decided."""
     labels = present_labels(y_true, y_pred, labels)
+    decided = [(t, p) for t, p in zip(y_true, y_pred, strict=True) if p != UNCLEAR]
     return {
         "frames": len(y_true),
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
+        "unclear_rate": round((len(y_true) - len(decided)) / len(y_true), 4) if y_true else 0.0,
+        "accuracy_decided": round(sum(t == p for t, p in decided) / len(decided), 4) if decided else None,
         "macro_f1": round(float(f1_score(y_true, y_pred, labels=labels, average="macro", zero_division=0)), 4),
         "per_class": {
             k: {m: round(v, 4) for m, v in d.items()}
@@ -218,7 +232,7 @@ def exp_activity(
             v: {k: val for k, val in metrics(a, b, labels).items() if k != "per_class"}
             for v, (a, b) in per_variant.items()
         }
-        m["labels"] = present_labels(y_t, y_p, labels)
+        m["labels"] = present_labels(y_t, y_p, labels) + ([UNCLEAR] if UNCLEAR in y_p else [])
         m["confusion_matrix"] = confusion_matrix(y_t, y_p, labels=m["labels"]).tolist()
         res["modes"][name] = m
     confusion_figure(
@@ -598,14 +612,20 @@ def write_report(r: dict[str, Any], path: Path) -> None:
         "",
         f"Test seeds: {a['test_seeds']}, variants: {', '.join(a['variants'])}.",
         "",
-        "| mode | frames | accuracy | macro-F1 |",
-        "|---|---|---|---|",
+        "Accuracy counts an \"unclear\" frame as wrong; *unclear* is the share of frames the system",
+        "declined to label, and *accuracy (decided)* covers only the frames it did label.",
+        "",
+        "| mode | frames | accuracy | macro-F1 | unclear | accuracy (decided) |",
+        "|---|---|---|---|---|---|",
     ]
     for m, d in a["modes"].items():
-        L.append(f"| {m} | {d['frames']} | {fmt(d['accuracy'])} | {fmt(d['macro_f1'])} |")
-    L += ["", "Per variant (hybrid):", "", "| variant | accuracy | macro-F1 |", "|---|---|---|"]
+        L.append(
+            f"| {m} | {d['frames']} | {fmt(d['accuracy'])} | {fmt(d['macro_f1'])} | {fmt(d['unclear_rate'])} "
+            f"| {fmt(d['accuracy_decided'])} |"
+        )
+    L += ["", "Per variant (hybrid):", "", "| variant | accuracy | macro-F1 | unclear |", "|---|---|---|---|"]
     for v, d in a["modes"]["hybrid"]["by_variant"].items():
-        L.append(f"| {v} | {fmt(d['accuracy'])} | {fmt(d['macro_f1'])} |")
+        L.append(f"| {v} | {fmt(d['accuracy'])} | {fmt(d['macro_f1'])} | {fmt(d['unclear_rate'])} |")
     L += ["", "Per class (hybrid):", "", "| activity | precision | recall | F1 | support |", "|---|---|---|---|---|"]
     for k, d in a["modes"]["hybrid"]["per_class"].items():
         L.append(f"| {k} | {fmt(d['precision'])} | {fmt(d['recall'])} | {fmt(d['f1-score'])} | {int(d['support'])} |")

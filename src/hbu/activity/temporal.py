@@ -35,7 +35,7 @@ class TemporalFusion:
         rule_weight: float,
         unknown_threshold: float,
         min_windows: int,
-        fallback: str = "idle",
+        fallback: str = "unclear",
         mode: str = "hybrid",
     ) -> None:
         if mode not in MODES:
