@@ -65,10 +65,13 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
               )}
             </div>
             <ObservationRow s={s} />
+            {s?.camera === "reconnecting" && s?.camera_error && (
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Camera check: {s.camera_error}. Close other apps that use the camera, check the camera switch or privacy shutter.</p>
+            )}
             {caption && <div className="caption" aria-live="polite"><Icon name="message" size={20} />{caption}</div>}
             <div className="health">
               <Pill kind={s?.camera === "ok" ? "ok" : s?.camera === "reconnecting" ? "warn" : "off"} icon="camera">
-                Camera: {s?.camera ?? "not connected"}
+                Camera: {s?.camera ?? "not connected"}{s?.camera === "ok" && s?.camera_backend ? ` (${String(s.camera_backend).toUpperCase()})` : ""}
               </Pill>
               <Pill kind={(s?.fps?.processed ?? 0) >= 4 ? "ok" : "warn"} icon="gauge">
                 Speed: {s?.fps?.processed ?? 0} fps

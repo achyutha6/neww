@@ -455,7 +455,8 @@ def add_setup_routes(app: FastAPI, cfg: Config, monitor: Any) -> None:
             m = monitor()
             found = []
             for i in range(max_index + 1):
-                cam = CameraSource(i, m.scfg.live.camera_backend, m.scfg.live.frame_width, m.scfg.live.frame_height)
+                lv = m.scfg.live
+                cam = CameraSource(i, lv.camera_backend, lv.frame_width, lv.frame_height, lv.camera_warmup_frames)
                 if cam.open():
                     ok, _, _ = cam.read()
                     if ok:
@@ -474,7 +475,7 @@ def add_setup_routes(app: FastAPI, cfg: Config, monitor: Any) -> None:
             lv = m.scfg.live
             if preview["index"] != index:
                 release()
-                cam = CameraSource(index, lv.camera_backend, lv.frame_width, lv.frame_height)
+                cam = CameraSource(index, lv.camera_backend, lv.frame_width, lv.frame_height, lv.camera_warmup_frames)
                 if not cam.open():
                     raise HTTPException(404, f"Camera {index} cannot be opened (in use, unplugged or blocked).")
                 preview.update(index=index, cam=cam)

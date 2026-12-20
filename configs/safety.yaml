@@ -45,7 +45,8 @@ fall:
 # Live monitor (scripts/live_monitor.py, API /live/*, UI tab "Live Monitor").
 live:
   camera_index: 0
-  camera_backend: dshow           # DirectShow on Windows (falls back to the default backend)
+  camera_backend: dshow           # tried first; on Windows then DirectShow, Media Foundation (msmf), default (any)
+  camera_warmup_frames: 5         # frames discarded after opening (the first ones are often white or black)
   frame_width: 640
   frame_height: 480
   pose_imgsz: 416                 # YOLOv8n-pose input size (smaller = faster on a CPU)

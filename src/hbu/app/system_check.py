@@ -148,7 +148,7 @@ def measure_camera(cfg, index: int, scfg, seconds_per_size: float = 4.0) -> dict
     from hbu.pose.estimator import YoloPoseEstimator
 
     lv = scfg.live
-    cam = CameraSource(index, lv.camera_backend, lv.frame_width, lv.frame_height)
+    cam = CameraSource(index, lv.camera_backend, lv.frame_width, lv.frame_height, lv.camera_warmup_frames)
     if not cam.open():
         return {"camera_ok": False, "warnings": [f"Camera {index} cannot be opened (in use, unplugged or blocked)."]}
     try:

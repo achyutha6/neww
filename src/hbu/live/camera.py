@@ -1,6 +1,7 @@
 """Frame sources and the capture thread (latest frame only, auto-reconnect).
 
-* :class:`CameraSource`: a webcam (DirectShow on Windows), timestamps = the real clock.
+* :class:`CameraSource`: a webcam (Windows: DirectShow, Media Foundation, then the default;
+  warm-up frames discarded), timestamps = the real clock.
 * :class:`VideoFileSource`: a file; timestamps = video time, paced by an optionally
   accelerated clock (``time_scale``; for tests only, always logged).
 * :class:`SkeletonSource`: SYNTHETIC stick figures with their keypoints (no pose model).
@@ -53,29 +54,90 @@ class FrameSource(ABC):
         return None
 
 
+BACKENDS = {"dshow": cv2.CAP_DSHOW, "msmf": cv2.CAP_MSMF, "any": cv2.CAP_ANY}
+
+
+def backend_order(preferred: str, windows: bool | None = None) -> list[str]:
+    """Backends to try, preferred first. Windows: DirectShow, Media Foundation, then OpenCV's
+    default (some laptop webcams open with only one of them); elsewhere the default only."""
+    windows = sys.platform == "win32" if windows is None else windows
+    if not windows:
+        return ["any"]
+    order = ["dshow", "msmf", "any"]
+    p = preferred.lower()
+    return [p, *(b for b in order if b != p)] if p in order else order
+
+
 class CameraSource(FrameSource):
-    def __init__(self, index: int = 0, backend: str = "dshow", width: int = 640, height: int = 480) -> None:
+    """A webcam. ``open`` tries the backends in :func:`backend_order`, discards
+    ``warmup_frames`` frames (the first frames of many webcams are white or black while the
+    exposure settles) and accepts a backend only after it delivered a usable frame."""
+
+    def __init__(
+        self,
+        index: int = 0,
+        backend: str = "dshow",
+        width: int = 640,
+        height: int = 480,
+        warmup_frames: int = 5,
+        opener: Callable[[int, int], Any] | None = None,
+        windows: bool | None = None,
+    ) -> None:
         self.index, self.backend, self.width, self.height = index, backend, width, height
+        self.warmup_frames = max(0, int(warmup_frames))
+        self.opener = opener or cv2.VideoCapture  # tests pass a fake capture
+        self.order = backend_order(backend, windows)
         self.name = f"camera {index}"
-        self.cap: cv2.VideoCapture | None = None
+        self.cap: Any = None
+        self.backend_used: str | None = None  # the backend that delivered frames (shown in the status)
+        self.last_error: str | None = None
+        self._first: np.ndarray | None = None
 
     def open(self) -> bool:
         self.release()
-        api = cv2.CAP_DSHOW if self.backend == "dshow" and sys.platform == "win32" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(self.index, api)
-        if not cap.isOpened() and api != cv2.CAP_ANY:
-            cap = cv2.VideoCapture(self.index)
-        if not cap.isOpened():
-            return False
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        self.cap = cap
-        return True
+        tried = []
+        for name in self.order:
+            cap = self.opener(self.index, BACKENDS[name])
+            if not cap.isOpened():
+                cap.release()
+                tried.append(f"{name}: does not open")
+                continue
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            frame = self._first_usable(cap)
+            if frame is None:
+                cap.release()
+                tried.append(f"{name}: opens but delivers no frame")
+                continue
+            self.cap, self._first, self.backend_used, self.last_error = cap, frame, name, None
+            log.info("Camera %d opened with %s (%d warm-up frames discarded)", self.index, name.upper(),
+                     self.warmup_frames)  # fmt: skip
+            return True
+        self.last_error = "; ".join(tried)
+        log.warning("Camera %d: no backend works (%s)", self.index, self.last_error)
+        return False
+
+    def _first_usable(self, cap: Any) -> np.ndarray | None:
+        """Discard the warm-up frames, then return the next usable frame (a few failed reads are
+        allowed while the camera starts); None if the camera delivers nothing."""
+        discarded = 0
+        for _ in range(self.warmup_frames + 10):
+            ok, img = cap.read()
+            if not ok or img is None or img.size == 0:
+                continue
+            if discarded < self.warmup_frames:
+                discarded += 1
+                continue
+            return img
+        return None
 
     def read(self) -> tuple[bool, np.ndarray | None, dict[str, Any]]:
         if self.cap is None:
             return False, None, {}
+        if self._first is not None:  # the frame that proved the camera works is not wasted
+            img, self._first = self._first, None
+            return True, img, {}
         ok, img = self.cap.read()
         return bool(ok) and img is not None, img, {}
 
@@ -83,6 +145,7 @@ class CameraSource(FrameSource):
         if self.cap is not None:
             self.cap.release()
             self.cap = None
+        self._first = None
 
 
 class VideoFileSource(FrameSource):

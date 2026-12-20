@@ -79,7 +79,7 @@ def make_source(source: int | str, scfg: SafetyCfg) -> FrameSource:
     """``0``/``"0"`` = webcam index, ``synthetic:<scenario>`` = SYNTHETIC skeleton, else a file."""
     if isinstance(source, int) or (isinstance(source, str) and source.isdigit()):
         lv = scfg.live
-        return CameraSource(int(source), lv.camera_backend, lv.frame_width, lv.frame_height)
+        return CameraSource(int(source), lv.camera_backend, lv.frame_width, lv.frame_height, lv.camera_warmup_frames)
     if source.startswith("synthetic:"):
         return SkeletonSource(source.split(":", 1)[1], fps=10.0)
     if source.lower().endswith(".json"):  # a SYNTHETIC sample (data/samples/falls/*.json)
@@ -471,6 +471,8 @@ class LiveMonitor:
                 "accelerated": self.time_scale != 1.0,
                 "t": round(now, 1),
                 "camera": self._capture.state if self._capture else "stopped",
+                "camera_backend": getattr(self._capture.source, "backend_used", None) if self._capture else None,
+                "camera_error": getattr(self._capture.source, "last_error", None) if self._capture else None,
                 "fps": {
                     "processed": round((len(self.frame_times) - 1) / span, 1) if span > 0 else 0.0,
                     "process_ms": round(1000 * sum(proc) / len(proc)) if proc else None,

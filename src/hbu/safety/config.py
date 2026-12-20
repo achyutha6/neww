@@ -65,7 +65,8 @@ class FallCfg(_S):
 
 class LiveCfg(_S):
     camera_index: int = 0
-    camera_backend: str = "dshow"
+    camera_backend: str = "dshow"  # tried first; Windows then tries dshow, msmf, any
+    camera_warmup_frames: int = 5  # discarded after opening (exposure settling)
     frame_width: int = 640
     frame_height: int = 480
     pose_imgsz: int = 416
