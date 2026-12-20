@@ -310,4 +310,4 @@ perception) because no real labelled clips exist yet.
 - "unclear" is recorded in descriptions only, never a spoken or on-screen prompt; the VLM is asked for a description, not to verify "unclear". Unclear is drawn light grey in figures and the UI.
 - Evaluation reports `unclear_rate` and `accuracy_decided` (unclear counts as wrong in accuracy). Quick run, SYNTHETIC: all accuracies identical before/after, unclear rate 0.000 (simulated sessions never hide the hands). docs/EVALUATION.md not regenerated.
 - Fixed a Step 1 side effect: evaluate.py and compare_prompts.py relied on make_tea as the default; they now name it.
-- Tests: 5 new or updated (activity, assist, vlm); related modules 154 passed, ruff clean. CLAUDE.md test rule updated as requested.
+- Tests: 5 new or updated (activity, assist, vlm). Full run: ruff clean, fast 330 passed, slow 3 passed, Vitest 16 passed. CLAUDE.md test rule: full suite after every step; fall checks and >= 4 fps after Steps 6, 7, 8, 9, 11.

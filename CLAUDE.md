@@ -29,8 +29,9 @@ Flagship scenario: **making tea** (demo, task guidance, synthetic data, separate
 - Read only what you need (grep first, line ranges).
 - Show command output as the last 15 lines or failures only.
 - No long explanations; reuse existing code (schemas, feedback manager, VLM engine, overlay, API, UI).
-- Run only the tests related to the changed modules after each step. Run the full suite (fast + slow + frontend)
-  only after Steps 5, 10, 14 and 18 of `docs/IMPLEMENTATION_PLAN.md`, or when asked.
+- After every step run lint and the full test suite (fast, slow, frontend). After Steps 6, 7, 8, 9 and 11 also
+  run the fall and alarm tests and the accelerated fall demo, and report the fall-monitor frame rate; it must
+  stay at or above 4 fps. Keep reports short and clear.
 - After each stage write at most 10 lines to `docs/PROGRESS.md`. Final report max 12 lines.
 - If the user sends "resume", continue from `docs/PROGRESS.md`.
 
