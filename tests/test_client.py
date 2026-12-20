@@ -142,10 +142,23 @@ def test_setup_routes_without_camera(cfg, tmp_path):
         assert c.get("/setup/system-check").json()["warnings"] == []
 
 
-def test_client_ui_first_run_opens_setup():
+def test_client_ui_first_run_opens_setup(cfg, tmp_path, monkeypatch):
+    """First run (no Setup done yet) opens the Setup tab. Runs on a temporary copy of configs/
+    without this folder's *.local.* files, so it does not depend on (or touch) local settings."""
+    import streamlit as st
     from streamlit.testing.v1 import AppTest
 
-    at = AppTest.from_file("../src/hbu/app/client_ui.py", default_timeout=60).run()
+    import hbu.config
+
+    shutil.copytree(cfg.path("configs"), tmp_path / "configs", ignore=shutil.ignore_patterns("*.local.*"))
+    first_run = cfg.model_copy(update={"root": tmp_path})
+    monkeypatch.setattr(hbu.config, "load_config", lambda *a, **k: first_run)
+    st.cache_resource.clear()  # client_ui caches its config
+    try:
+        at = AppTest.from_file("../src/hbu/app/client_ui.py", default_timeout=60).run()
+    finally:
+        st.cache_resource.clear()  # later tests get the real config again
+    assert not list((tmp_path / "configs").glob("*.local.*"))  # nothing was written
     assert not at.exception
     labels = [t.label for t in at.tabs]
     assert labels == [
@@ -157,5 +170,5 @@ def test_client_ui_first_run_opens_setup():
         "System check",
         "Help",
     ]
-    # no setup done in this checkout: the Setup tab opens first and shows the stepper
+    # no setup done in the temporary configs: the Setup tab opens first and shows the stepper
     assert any("1 Camera" in m.value for m in at.markdown)

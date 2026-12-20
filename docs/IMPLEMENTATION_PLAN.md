@@ -26,14 +26,19 @@ tests after each step, and say "unclear" instead of guessing.
 | Q10 | Target hardware is **the current laptop** (Intel Core i5-8350U, 4 cores / 8 threads, 16 GB, no GPU, built-in webcam); speed profiles stay configurable. |
 | Q11 | A **single photo** is enough for image analysis. |
 | Q12 | The **full analysis runs in live mode**, with configurable frame skipping. |
+| N1 | **YOLO-World stays optional**; detecting keys and wallet is **best-effort** with it. |
+| N2 | The buzzer **stops by itself only if the fall monitor ends the episode because the person recovered** (stood up steadily before the check-in). Once the **check-in or alarm stage** is reached, **only "I AM OK"** stops it. *(To be confirmed with the client.)* |
+| N3 | A **"Where are my keys?" button** plus an **automatic announcement when searching is recognised**; **no speech recognition**. |
+| N4 | Searchable objects to start: **keys, wallet, phone**. |
+| N5 | The owner reports `docs/reference_overlay.png` as added, but on 2026-12-20 **no such file was found** in the project folder or on the Desktop: **unclear**, please check the location. |
 
 **Additions**
 
 - **A. Every visible object.** Detect and draw labelled boxes for every visible object (for
   example a phone held up to the camera), using **all 80 COCO classes** with a configurable
   **exclude list**; object detection runs **continuously in live mode**; YOLO-World stays
-  **optional** for non-COCO objects. The reference picture `docs/reference_overlay.png` is
-  **not in the project yet** (unclear: please add it; until then the target is "skeleton plus a
+  **optional** for non-COCO objects. The reference picture `docs/reference_overlay.png` was
+  **not found** on 2026-12-20 (N5: unclear; until it is there, the target is "skeleton plus a
   labelled box on every visible object").
 - **B. Finding objects.** Scenario: a person searches for their keys. The system detects the
   person, keys, wallet, table and other objects, recognises "searching and locating an object",
@@ -81,8 +86,8 @@ flow; the summary sentence is missing; offline overlay lacks the body skeleton, 
 object boxes.
 
 **Finding keys (addition B):** person, table ("dining table") and handbag/backpack are COCO
-classes; **keys and wallet are not**, so this scenario depends on YOLO-World (optional by
-addition A) or a fine-tuned model: **unclear** which (question N1). Object-to-object relations
+classes; **keys and wallet are not**, so this scenario depends on YOLO-World, which stays optional;
+keys and wallet are best-effort (N1). The phone (COCO "cell phone") works without it. Object-to-object relations
 exist only as "near" between object pairs (`interaction.object_near_distance`); "on" and "next
 to", searching, object finding and location announcements are missing.
 
@@ -134,9 +139,11 @@ Each step ends with `python -m ruff check .`, `python -m pytest -q`, the fronten
 - Compact idle panel; large "I AM OK" during check-in, warning and alarm; buzzer from the first
   fall detection (POSSIBLE FALL) until dismissed (`alarm.siren_max_s: 0` = no limit). Voice
   check-in and warning stay.
+- Stopping (N2, to be confirmed with the client): the buzzer stops by itself only when the fall
+  monitor ends the episode because the person recovered (upright for 3 s before the check-in);
+  from the check-in or alarm stage on, only "I AM OK" (button, Space, both arms) stops it.
 - **Risk:** safety function. Starting at POSSIBLE FALL means a quick sit-down that looks like a
-  fall sounds the buzzer briefly (it stops when the person is upright again or presses I AM OK:
-  unclear whether "upright again" should also stop it, question N2). Alarm tests
+  fall sounds the buzzer briefly until the recovery ends the episode. Alarm tests
   (`tests/test_live.py`, `test_fall.py`, `test_alerts.py`) and the fall demo must stay green.
 - **You test:** "Test alarm" sounds until "I am OK"; the accelerated fall demo buzzes from the
   fall onwards.
@@ -169,7 +176,7 @@ Each step ends with `python -m ruff check .`, `python -m pytest -q`, the fronten
 
 ### Step 10. YOLO-World, optional (addition A; needed by B and the food scenario)
 - Switchable open-vocabulary detector with a configurable class list (keys, wallet, cutting
-  board, pan, pot, vegetables); off by default; when on, it runs at a lower rate than the COCO
+  board, pan, pot, vegetables); off by default; keys and wallet are best-effort (N1); when on, it runs at a lower rate than the COCO
   detector.
 - **Risk:** much slower on this CPU; extra model download (about 25–50 MB per model size); open
   vocabulary has more false detections on small objects like keys. Accuracy cannot be claimed
@@ -204,15 +211,18 @@ Each step ends with `python -m ruff check .`, `python -m pytest -q`, the fronten
   the owner with Step 15's definitions).
 - **Object finding:** remember the last place each object was seen (location = relations from
   Step 13, time last seen).
-- **Announcement:** when searching is recognised (or the user asks: question N3), say e.g. "Your
-  keys are on the table, next to the wallet." **Only** relations detected recently and above the
+- **Announcement:** automatically when searching is recognised, and on request with a **"Where
+  are my keys?" button** (one button per searchable object; no speech recognition, N3); say e.g.
+  "Your keys are on the table, next to the wallet." **Only** relations detected recently and above the
   threshold are spoken; otherwise "I can't find your keys." Uses the task voice (never during a
   fall check); spoken or text per the Q8 setting.
-- **Risk:** depends on detecting keys and wallet (Step 10); a wrong location is worse than none,
-  so the thresholds favour "I can't find it". Which objects can be searched for is **unclear**
-  (question N4).
+- **Searchable objects** (N4): keys, wallet, phone, as a configurable list.
+- **Risk:** keys and wallet depend on YOLO-World (Step 10, best-effort); a wrong location is worse
+  than none, so the thresholds favour "I can't find it".
 - **You test:** put keys on the table next to a wallet, walk around looking for them → the
-  sentence is spoken; hide the keys → "I can't find your keys."
+  sentence is spoken; press "Where are my keys?" → the same sentence; hide the keys →
+  "I can't find your keys." With YOLO-World off: the phone still works, keys and wallet say
+  "I can't find ...".
 
 ### Step 15. Food-preparation activities and activity flow (requirement 7, client scenario)
 - **Before building:** proposed definitions of cutting, mixing, cooking (and searching, Step 14)
@@ -242,45 +252,59 @@ Each step ends with `python -m ruff check .`, `python -m pytest -q`, the fronten
 
 ## 3. Open questions
 
-| # | Question | Why it matters |
+| # | Question | Status |
 |---|---|---|
-| Q6 | Reference food-preparation video and real clips (pending with the client). | Needed to test Steps 8–15 honestly; all accuracy numbers so far are SYNTHETIC. |
-| N1 | Keys and wallet are not COCO classes. Is YOLO-World (optional, slower) acceptable for scenario B, or should a detector be fine-tuned on your own photos of keys and wallet? | Scenario B cannot work with COCO alone. |
-| N2 | The buzzer starts at the first fall detection. Should it also stop by itself when the person stands up again within a few seconds (as the fall monitor already ends the episode), or only by "I AM OK"? | Decides how often a quick sit-down sounds a buzzer that needs a button press. |
-| N3 | Should the location announcement also be available on request (an "Where are my keys?" button, or a voice question), or only when searching is recognised? | Speech recognition would be a new component. |
-| N4 | Which objects can be searched for (keys, wallet, glasses, phone, remote, ...)? | Sets the YOLO-World class list and the announcement wording. |
-| N5 | Please add `docs/reference_overlay.png`. | The visual target for Step 8. |
-
----
+| Q6 | Reference food-preparation video and real clips. | Pending with the client. |
+| N2 | Buzzer stopping rule (see the decisions). | To be confirmed with the client. |
+| N5 | `docs/reference_overlay.png` was not found in the project folder or on the Desktop. | Please check where it was saved. |
 
 ## 4. Step 0 baseline (2026-12-20)
 
 Branch: `client-requirements-2026-12` (from `main`, commit `e7ce64c`).
 
-| Check | Result |
-|---|---|
-| Lint (`ruff check .`) | clean |
-| Python fast tests | **324 passed, 1 failed**, 3 deselected (328 collected) |
-| Python slow tests (real models) | **3 passed** |
-| Frontend tests (Vitest) | **16 passed** |
+### Tests
 
-**The one failure** is `tests/test_client.py::test_client_ui_first_run_opens_setup` (the old
-Streamlit dashboard). It is caused by the state of this folder, not by code: Setup was completed
-in this developer copy on 2026-12-13 14:18 (`configs/client_state.local.json`:
-`setup_done: true`), and the test assumes a folder where Setup was never run. Not changed in
-Step 0 (unclear whether to make the test independent of the folder or to reset the local file;
-it will be handled when the old dashboard tests are touched).
+| Check | First run | After the test fix (housekeeping) |
+|---|---|---|
+| Lint (`ruff check .`, `ruff format --check .`) | clean | clean |
+| Python fast tests | 324 passed, **1 failed**, 3 deselected | **325 passed**, 3 deselected |
+| Python slow tests (real models) | 3 passed | 3 passed |
+| Frontend tests (Vitest) | 16 passed | 16 passed |
 
-**Speed** (`scripts/live_merge_benchmark.py --seconds 40 --routine make_tea --name
-baseline_2026-12-20`; REAL models, CPU, the tea sample video at real-time pace; the installed HBU
-was monitoring the webcam in the background; Intel Core i5-8350U):
+The failure was `tests/test_client.py::test_client_ui_first_run_opens_setup`: it read this
+folder's `configs/client_state.local.json` (Setup completed here on 2026-12-13). The test now
+runs on a temporary copy of `configs/` without `*.local.*` files; the local settings files are
+unchanged (checked by SHA-256 before and after the full test run).
 
-| Phase | Fall-lane fps | Fall ms/frame | Task-lane fps | Task ms/frame | CPU % (all cores) | Memory MB |
-|---|---|---|---|---|---|---|
-| Fall lane only | 5.92 | 79 | – | – | 76.9 | 573.6 |
-| Fall lane + Make tea | 5.00 | 120 | 3.35 | 184 | 79.5 | 727.8 |
+### Speed
 
-The fall lane is capped in this folder: the system check saved `live.max_process_fps: 5.6` and
-`live.pose_imgsz: 416` in `configs/safety.local.yaml` on 2026-12-13. Earlier measurements without
-that cap (2026-12-12) gave 8.6–9.1 fps for the fall lane alone. Saved results:
-`outputs/eval/baseline_2026-12-20.json` and `.md`.
+`scripts/live_merge_benchmark.py --seconds 40 --routine make_tea`; REAL models, CPU, the tea
+sample video (15 fps, looped, read at real-time pace); Intel Core i5-8350U. The saved cap is
+`live.max_process_fps: 5.6` in `configs/safety.local.yaml` (written by the system check on
+2026-12-13); "without the cap" overrides it to 30 for that run only (the file was not edited).
+
+| Run | Phase | Fall-lane fps | Fall ms/frame | Task-lane fps | Task ms/frame | CPU % (all cores) | Memory MB |
+|---|---|---|---|---|---|---|---|
+| Installed HBU running, saved cap | Fall lane only | 5.92 | 79 | – | – | 76.9 | 573.6 |
+| | Fall lane + Make tea | 5.00 | 120 | 3.35 | 184 | 79.5 | 727.8 |
+| **Installed HBU closed, saved cap** | Fall lane only | **7.35** | 135 | – | – | 73.0 | 575.4 |
+| | Fall lane + Make tea | **5.08** | 198 | **3.15** | 323 | 74.5 | 735.3 |
+| **Installed HBU closed, no cap** | Fall lane only | **7.58** | 134 | – | – | 74.2 | 566.9 |
+| | Fall lane + Make tea | **5.30** | 189 | **3.27** | 313 | 76.0 | 729.8 |
+
+Notes:
+
+- **Correction:** the first run's note said the installed HBU was "monitoring the webcam in the
+  background". Its log shows about 7,900 failed attempts to open camera 0 (the first at 05:28 on
+  an earlier day, retries up to 10 s apart), so it was most likely running **without** a camera
+  during that run. It still used CPU.
+- **The cap barely changes these numbers (7.35 vs 7.58 fps).** For a video file the cap keeps
+  every 3rd frame (15 / 5.6 → step 3, at most 5 frames/s of video), yet 7.35 fps were measured.
+  The likely reason (not proven): frames held back while the models load are later processed
+  without waiting (catch-up), so both runs measure how fast this CPU can process. **Unclear**
+  how much the cap limits the live webcam; that cannot be measured now (next point).
+- **Camera unavailable on 2026-12-20:** after the measurements the installed HBU was restarted
+  (19:20) but camera 0 cannot be opened by any program (DirectShow and Media Foundation tried;
+  the device reports OK; Windows camera access is allowed; no app is recorded as using it).
+  HBU keeps retrying every 10 s and starts monitoring as soon as the camera is available.
+- Saved results: `outputs/eval/baseline_2026-12-20*.json` and `.md`.
