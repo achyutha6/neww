@@ -203,7 +203,7 @@ class AssistCfg(_Section):
     descriptive_interval_s: float = 10.0
     safety_rules_file: str = "configs/safety_rules.yaml"
     tasks_dir: str = "configs/tasks"
-    active_task: str = "make_tea"
+    active_task: str = ""
     step_confirm_windows: int = 2
     tts_engines: list[str] = Field(default_factory=lambda: ["pyttsx3", "gtts", "silent"])
     tts_async: bool = True

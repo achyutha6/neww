@@ -148,7 +148,7 @@ assist:
   descriptive_interval_s: 10.0 # descriptive messages at most this often
   safety_rules_file: configs/safety_rules.yaml
   tasks_dir: configs/tasks
-  active_task: make_tea        # '' = no routine
+  active_task: ''              # '' = no routine (C1); routines stay available by name
   step_confirm_windows: 2      # windows of evidence needed to complete a task step
   tts_engines: [pyttsx3, gtts, silent]
   tts_async: true

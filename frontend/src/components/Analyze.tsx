@@ -16,14 +16,11 @@ export function Analyze() {
   const [samples, setSamples] = useState<Json[]>([]);
   const [sample, setSample] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [routine, setRoutine] = useState("make_tea");
-  const [routines, setRoutines] = useState<Record<string, Json>>({});
   const [progress, setProgress] = useState<[number, string] | null>(null);
   const [res, setRes] = useState<{ jobId: string; data: Json } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     api.get("/samples").then((s) => { setSamples(s); setSample(s[0]?.name ?? ""); }, () => setSamples([]));
-    api.get("/task/routines").then(setRoutines, () => setRoutines({}));
   }, []);
 
   const run = async (start: () => Promise<Json>) => {
@@ -41,7 +38,6 @@ export function Analyze() {
     if (!file) return;
     const fd = new FormData();
     fd.append("file", file);
-    fd.append("task", routine);
     run(() => api.post("/analyze/video", undefined, fd));
   };
   const runSample = () => {
@@ -52,18 +48,12 @@ export function Analyze() {
   return (
     <>
       <h1 className="page-title">Video analysis</h1>
-      <p className="page-sub">Analyse a recorded clip on this PC: activities, routine steps and prompts.</p>
+      <p className="page-sub">Analyse a recorded clip on this PC: activities and prompts.</p>
       <div className="grid-2">
         <Card label="Your video" icon="upload">
           <div className="field">
             <label htmlFor="vid">Video file (mp4, avi, mov, mkv)</label>
             <input id="vid" type="file" accept="video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </div>
-          <div className="field">
-            <label htmlFor="rt">Routine to follow</label>
-            <select id="rt" value={routine} onChange={(e) => setRoutine(e.target.value)}>
-              {Object.entries(routines).map(([id, r]) => <option key={id} value={id}>{r.title}</option>)}
-            </select>
           </div>
           <button className="btn btn-primary" disabled={!file || !!progress} onClick={upload}><Icon name="upload" />Analyse video</button>
         </Card>

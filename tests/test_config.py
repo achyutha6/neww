@@ -4,7 +4,7 @@ from hbu.config import env_overrides, load_config
 def test_default_config_loads_and_resolves_paths():
     cfg = load_config(use_env=False)
     assert cfg.detector.model == "yolov8n.pt"
-    assert cfg.assist.active_task == "make_tea"
+    assert cfg.assist.active_task == ""  # C1: no routine by default
     assert cfg.path(cfg.vocabulary_file).exists()
 
 

@@ -31,7 +31,7 @@ def _wait(client, job_id, timeout=120):
 
 def test_health_and_version(client):
     assert client.get("/health").json()["status"] == "ok"
-    assert client.get("/version").json()["default_task"] == "make_tea"
+    assert client.get("/version").json()["default_task"] == ""  # C1: no routine by default
 
 
 @pytest.fixture
@@ -94,7 +94,10 @@ def test_websocket_stream_with_mock_perception(cfg, mock_real_perception):
             ws.send_bytes(jpg.tobytes())
             msg = ws.receive_json()
         assert msg["frame_idx"] == 2 and msg["annotated_jpeg"]
-        assert msg["task"]["task_id"] == "make_tea"
+        assert msg["task"] is None  # C1: no routine by default
+    with client.websocket_connect("/stream?task=make_tea") as ws:  # a routine still works when named
+        ws.send_bytes(jpg.tobytes())
+        assert ws.receive_json()["task"]["task_id"] == "make_tea"
 
 
 def test_analyze_video_service(cfg, tea_sample, tmp_path):
