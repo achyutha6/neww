@@ -92,6 +92,7 @@ function Results({ jobId, data }: { jobId: string; data: Json }) {
   return (
     <div className="stack" style={{ marginTop: 20 }}>
       {meta.synthetic_perception && <Notice kind="info">Perception for this run was simulated from the synthetic scene's ground truth.</Notice>}
+      {data.record_id && <Notice kind="info">Saved as a text record (no video): see History, Saved records.</Notice>}
       {data.video_summary?.text && (
         <Card label="Summary" icon="message">
           <p style={{ margin: 0, lineHeight: 1.6 }}>{data.video_summary.text}</p>

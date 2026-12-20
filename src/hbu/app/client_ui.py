@@ -34,7 +34,7 @@ from hbu.safety.config import safety_config  # noqa: E402
 
 DISCLAIMER = (
     "Assistive aid, not a medical device: it can miss falls or raise false alarms, needs the whole body "
-    "in view, and needs the consent of anyone filmed. Nothing is recorded; one snapshot is kept at an alarm."
+    "in view, and needs the consent of anyone filmed. No video is recorded; one snapshot is kept at an alarm."
 )
 STEPS = ["1 Camera", "2 Sound", "3 Person and timers", "4 Check"]
 TABS = ["Live monitor", "Task assistant", "History", "Upload and results", "Setup", "System check", "Help"]

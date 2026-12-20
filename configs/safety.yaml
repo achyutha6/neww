@@ -147,3 +147,10 @@ tasks:
   min_fall_fps: 4                 # if the fall lane drops below this, the task lane backs off
   speak: true                     # spoken task guidance (never during a fall check-in or alarm)
   max_messages: 20
+
+# Records kept on this PC (hbu/records.py, requirement 11): labels and text only, never video or
+# images, never sent anywhere. Only the app's own record files are deleted by the clean-up.
+records:
+  keep_days: 30                   # delete analyses, live event logs and daily activity files older than this (0 = keep)
+  save_analyses: true             # each finished video analysis -> outputs/records/analyses/
+  save_live_events: true          # live camera event log -> outputs/records/events_YYYY-MM-DD.jsonl

@@ -318,3 +318,9 @@ perception) because no real labelled clips exist yet.
 - `Pipeline.run` stores it as `video_summary` in log.json and the job result; Video analysis shows it at the top of the results.
 - Hand check: tea_normal / tea_skip_step (SYNTHETIC) paragraphs match their timelines (skip_step: "4 of 5 steps done. Missed: Stir the tea."). The drawn clip with real models: "unclear for 35 s ... hands not visible", idle 4 s, matching its segments.
 - No scene labels ("preparing food") until the Step 15 definitions. Tests: tests/test_summary.py (5) + pipeline check; ruff clean, fast 335, slow 3, Vitest 16 passed.
+
+## Client requirements, Step 4: records for 30 days with CSV export (requirement 11, Q9): 2026-12-20
+- New `hbu/records.py`: each finished video analysis -> `outputs/records/analyses/analysis_<time>_<id>.json` (headline, summary, activities, objects, observations, prompts, routine steps; file name only, never the video, images or per-frame log). Live camera event log -> `events_YYYY-MM-DD.jsonl` next to the daily `activity_*.json`.
+- Clean-up of records older than `records.keep_days` (30; 0 = keep) at app start, once a day while monitoring, after each save and when the setting changes. Only files whose names match `analysis_…json`, `events_YYYY-MM-DD.jsonl`, `activity_YYYY-MM-DD.json` directly in those two folders are deleted, dated by name; nothing else.
+- API: `GET /records`, `/records/analyses/{id}`, `/records/events/{day}`, `/records/export.csv` (activities, observations, prompts; formula-safe cells); `keep_days` in `/settings` (saved to safety.local.yaml). History: "Saved records" card (list, details, live log per day, CSV download, keep-days setting); Video analysis notes "saved".
+- Disclaimer corrected: "No video is recorded" (was "Nothing is recorded"). Tests: tests/test_records.py (8); conftest keeps relative record folders in temp dirs. ruff clean, fast 343, slow 3, Vitest 16; real outputs/records and *.local.* untouched.

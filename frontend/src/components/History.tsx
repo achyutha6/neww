@@ -1,7 +1,8 @@
-// History: minutes per activity per day (stacked bars + table), reminders and notes.
+// History: minutes per activity per day (stacked bars + table), reminders and notes, saved records.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { HISTORY_COLOURS, HISTORY_GROUPS, historyRows, pretty, type HistoryRow, type Json } from "../status";
+import { Records } from "./Records";
 import { Card, Notice } from "./ui";
 
 export function History() {
@@ -66,6 +67,7 @@ export function History() {
           )}
         </div>
       )}
+      <Records />
     </>
   );
 }

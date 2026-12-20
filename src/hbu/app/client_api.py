@@ -9,12 +9,15 @@ PC needs no Node.js and no internet. Everything else the client uses already exi
 
 from __future__ import annotations
 
+import logging
+import re
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -26,12 +29,16 @@ from hbu.app.settings_store import (
     validate_timers,
 )
 from hbu.config import PROJECT_ROOT, Config
+from hbu.records import open_records
 from hbu.safety.config import safety_config
+
+log = logging.getLogger(__name__)
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 DISCLAIMER = (
     "Assistive aid, not a medical device: it can miss falls or raise false alarms, needs the whole body in "
-    "view, and needs the consent of anyone filmed. Nothing is recorded; one snapshot is kept at an alarm."
+    "view, and needs the consent of anyone filmed. No video is recorded: text records (activities, prompts) "
+    "stay on this PC for a set number of days, and one snapshot is kept at an alarm."
 )
 
 
@@ -42,6 +49,7 @@ class SettingsIn(BaseModel):
     check_in_s: float | None = None
     pre_alarm_s: float | None = None
     alarm_s: float | None = None
+    keep_days: int | None = Field(None, ge=0, le=3650)  # records (0 = keep everything)
 
 
 class FinishIn(BaseModel):
@@ -69,11 +77,17 @@ def settings_view(cfg: Config) -> dict[str, Any]:
         "alarm_s": tl.alarm_s,
         "setup_done": bool(state.get("setup_done")),
         "autostart": bool(state.get("autostart")),
+        "keep_days": s.records.keep_days,
         "disclaimer": DISCLAIMER,
     }
 
 
 def add_client_routes(app: FastAPI, cfg: Config, monitor: Any) -> None:
+    try:
+        open_records(cfg).cleanup()  # requirement 11: records older than records.keep_days
+    except OSError as exc:
+        log.warning("Record clean-up failed: %s", exc)
+
     @app.get("/settings")
     def get_settings() -> dict[str, Any]:
         return settings_view(cfg)
@@ -102,9 +116,43 @@ def add_client_routes(app: FastAPI, cfg: Config, monitor: Any) -> None:
             if err:
                 raise HTTPException(400, err)
             upd["fall"] = {"timeline": {"check_in_s": float(c), "pre_alarm_s": float(p), "alarm_s": float(a)}}
+        if body.keep_days is not None:
+            upd["records"] = {"keep_days": int(body.keep_days)}
         if upd:
             save_local_settings(cfg, upd)
+        if body.keep_days is not None:
+            open_records(cfg).cleanup()  # a shorter period applies at once
         return settings_view(cfg)
+
+    # ------------------------------------------------------------------ records (requirement 11)
+    @app.get("/records")
+    def records_list() -> dict[str, Any]:
+        """Kept video analyses (newest first) and the days with a live event log."""
+        r = open_records(cfg)
+        return {"analyses": r.list_analyses(), "event_days": r.event_days(), "keep_days": r.keep_days}
+
+    @app.get("/records/analyses/{rid}")
+    def records_analysis(rid: str) -> dict[str, Any]:
+        rec = open_records(cfg).get_analysis(rid)
+        if rec is None:
+            raise HTTPException(404, "No such record")
+        return rec
+
+    @app.get("/records/events/{day}")
+    def records_events(day: str) -> dict[str, Any]:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            raise HTTPException(400, "day must be YYYY-MM-DD")
+        return {"day": day, "events": open_records(cfg).events(day)}
+
+    @app.get("/records/export.csv")
+    def records_export() -> Response:
+        """Activities, observations and prompts from all kept records (labels and text only)."""
+        name = f"hbu_records_{date.today():%Y-%m-%d}.csv"
+        return Response(
+            "\ufeff" + open_records(cfg).export_csv(),  # BOM: Excel opens UTF-8 correctly
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
     @app.post("/setup/finish")
     def setup_finish(body: FinishIn) -> dict[str, Any]:

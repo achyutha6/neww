@@ -3,8 +3,9 @@
 Two threads: the capture thread keeps the newest frame; the processing thread estimates
 poses, updates the :class:`~hbu.safety.FallMonitor` with the frame's timestamp, drives the
 alarm (speech, banner, siren) and the alert log (JSONL; HBU sends no email), and
-keeps the annotated frame for the MJPEG stream. Nothing is recorded: only one
-annotated snapshot is saved at ALARM.
+keeps the annotated frame for the MJPEG stream. No video is recorded: only one
+annotated snapshot is saved at ALARM, and for a live camera the text event log is kept
+per day in the records folder (hbu/records.py).
 
 ``process``/``idle``/``cancel`` take explicit timestamps, so tests drive the monitor
 with a fake clock and no threads. ``time_scale`` > 1 (video files only) accelerates the
@@ -47,6 +48,7 @@ from hbu.live.camera import (
 from hbu.live.draw import draw_live
 from hbu.pose.actions import ActionSettings, BodyActionClassifier, BodyActionRecognizer
 from hbu.pose.estimator import PoseEstimator
+from hbu.records import Records
 from hbu.safety.config import SafetyCfg, safety_config
 from hbu.safety.fall_monitor import FallEvent, FallMonitor, FallState
 from hbu.safety.gestures import HoldDetector, arms_raised
@@ -143,6 +145,7 @@ class LiveMonitor:
         self.alarm = AlarmController(self.scfg.alarm, self.player, siren, self._speak_fn or self._speak_server)
         self.log: deque[dict[str, Any]] = deque(maxlen=200)
         self.log_count = 0
+        self.events_on_disk = False  # live camera only: the event log is also kept per day (records)
         self.warnings: dict[str, str] = {}
         self.gestures: dict[int, HoldDetector] = {}
         self.actions = self._action_recognizer()
@@ -292,8 +295,15 @@ class LiveMonitor:
     def _record(self, now: float, kind: str, text: str, **extra: Any) -> None:
         self.log_count += 1
         item = {"n": self.log_count, "t": round(now, 2), "kind": kind}
-        clock = datetime.fromtimestamp(self.wall()).strftime("%H:%M:%S")
-        self.log.append({**item, "time": clock, "text": text, **extra})
+        when = datetime.fromtimestamp(self.wall())
+        self.log.append({**item, "time": when.strftime("%H:%M:%S"), "text": text, **extra})
+        if self.events_on_disk and self.scfg.records.save_live_events:
+            self.records().append_event({"kind": kind, "text": text, **extra}, when)  # never raises
+
+    def records(self) -> Records:
+        s = self.scfg
+        return Records(self.cfg.path(self.cfg.output.dir) / "records" / "analyses",
+                       self.cfg.path(s.behaviour.records_dir), s.records.keep_days)  # fmt: skip
 
     # ------------------------------------------------------------------ core (explicit time)
     def _seconds_to_alarm(self, pid: int) -> float | None:
@@ -523,6 +533,7 @@ class LiveMonitor:
             src, self._slot, self.clock, lv.reconnect_min_s, lv.reconnect_max_s, lv.max_process_fps, time_scale
         )
         self._capture.start()
+        self.events_on_disk = bool(src.live)  # event log on disk only for a live camera
         if self.behaviour is not None:
             self.behaviour.set_persist(src.live)  # daily records only for a live camera
             busy = lambda: self.task_lane is not None and self.task_lane.running  # noqa: E731

@@ -177,6 +177,14 @@ class BehaviourCfg(_S):
     compare_from_hour: int = 12
 
 
+class RecordsCfg(_S):
+    """Records kept on this PC (hbu/records.py): labels and text only, never video or images."""
+
+    keep_days: int = 30  # older analyses, live event logs and daily activity files are deleted (0 = keep)
+    save_analyses: bool = True  # each finished video analysis -> <output.dir>/records/analyses/
+    save_live_events: bool = True  # live camera event log -> events_YYYY-MM-DD.jsonl in behaviour.records_dir
+
+
 class SafetyCfg(_S):
     fall: FallCfg = Field(default_factory=FallCfg)
     actions: ActionsCfg = Field(default_factory=ActionsCfg)
@@ -185,6 +193,7 @@ class SafetyCfg(_S):
     live: LiveCfg = Field(default_factory=LiveCfg)
     alarm: AlarmCfg = Field(default_factory=AlarmCfg)
     alerts: AlertsCfg = Field(default_factory=AlertsCfg)
+    records: RecordsCfg = Field(default_factory=RecordsCfg)
 
     def updated(self, overrides: dict) -> SafetyCfg:
         from hbu.config import _deep_merge

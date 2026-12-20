@@ -321,7 +321,7 @@ def tab_live_monitor() -> None:
     st.subheader("Live Monitor: falls")
     st.caption(
         "Assistive aid, not a medical device: it can miss falls or raise false alarms, needs the whole body "
-        "in view, and needs the consent of anyone filmed. Nothing is recorded; one snapshot is kept at an alarm."
+        "in view, and needs the consent of anyone filmed. No video is recorded; one snapshot is kept at an alarm."
     )
     c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
     source = c1.text_input("Source: webcam index, video file path, or synthetic:fall_still", value="0")

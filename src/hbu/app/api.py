@@ -39,6 +39,8 @@ from hbu import __version__
 from hbu.app.service import ProcessingTimeout, analyze_video, ensure_samples, settings_overrides
 from hbu.config import Config, load_config
 from hbu.factory import build_pipeline
+from hbu.records import open_records
+from hbu.safety.config import safety_config
 from hbu.synthetic import SCENARIOS, sample_names, scenario_task
 from hbu.utils.logging import setup_logging
 
@@ -59,6 +61,8 @@ class Job:
     result: dict[str, Any] | None = None
     video_path: Path | None = None
     upload_path: Path | None = None
+    source_name: str = ""  # file name or sample name, for the stored record (never the video)
+    kind: str = "upload"  # upload | sample
 
     def public(self) -> dict[str, Any]:
         return {
@@ -104,6 +108,16 @@ class JobStore:
                     j.upload_path.unlink(missing_ok=True)
                 del self.jobs[j.id]
 
+    def keep_record(self, job: Job, data: dict[str, Any]) -> str | None:
+        """Requirement 11: keep the analysis as a JSON record (labels and text only)."""
+        try:
+            if not safety_config(self.cfg).records.save_analyses:
+                return None
+            return open_records(self.cfg).save_analysis(data, job.source_name or job.id, job.kind)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not save the analysis record: %s", exc)
+            return None
+
     def run(self, job: Job, source: Path, cfg: Config) -> None:
         def progress(n: int, total: int, _ctx: Any) -> None:
             job.frames = n
@@ -115,6 +129,7 @@ class JobStore:
                 result, data = analyze_video(cfg, source, job.run_dir, progress, cfg.app.max_processing_s)
                 if len(data.get("frames", [])) > MAX_FRAMES_IN_RESULT:
                     data.pop("frames")  # very long videos: keep the response small
+                data["record_id"] = self.keep_record(job, data)
                 job.result = data
                 job.video_path = result.video_path
                 job.progress = 1.0
@@ -190,6 +205,7 @@ def create_app(cfg: Config | None = None, live: Any = None, env_file: Path | Non
             store.jobs.pop(job.id, None)
             raise HTTPException(400, "The file is not a readable video")
         job.upload_path = upload
+        job.source_name, job.kind = Path(name).name, "upload"
         threading.Thread(target=store.run, args=(job, upload, job_cfg(task, prompt_mode)), daemon=True).start()
         return {"job_id": job.id}
 
@@ -203,6 +219,7 @@ def create_app(cfg: Config | None = None, live: Any = None, env_file: Path | Non
         name = f"{scenario}_{variant}"
         samples = ensure_samples(cfg, (name,))
         job = store.create()
+        job.source_name, job.kind = f"sample {name}", "sample"
         # the sample's own routine by default: its label overrides (e.g. bottle -> pill_bottle) depend on it
         job_c = job_cfg(task or scenario_task(scenario), None)
         threading.Thread(target=store.run, args=(job, samples[name], job_c), daemon=True).start()
