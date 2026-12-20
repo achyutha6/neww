@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -96,8 +97,9 @@ class AlarmMessages(_S):
 class AlarmCfg(_S):
     speak: bool = True
     server_sound: bool = True
-    siren_max_s: float = 300.0
-    test_alarm_s: float = 6.0
+    buzzer_from: Literal["possible_fall", "alarm"] = "possible_fall"  # Q2: from the first fall detection
+    siren_max_s: float = 0.0  # 0 = until "I AM OK" (Q2); > 0 = stop the buzzer after this (alarm stays)
+    test_alarm_s: float = 0.0  # 0 = the test buzzer sounds until "I AM OK"
     snapshot: bool = True
     messages: AlarmMessages = Field(default_factory=AlarmMessages)
 

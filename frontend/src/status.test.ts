@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  dayText, eventRows, historyRows, HISTORY_COLOURS, HISTORY_GROUPS, issueText, minutesText, periodText, validateTimers, view,
+  dayText, eventRows, historyRows, HISTORY_COLOURS, HISTORY_GROUPS, issueText, minutesText, needsOk, periodText,
+  validateTimers, view,
 } from "./status";
 
 const base = { state: "MONITORING", running: true, wanted: true, camera: "ok", warnings: [], test: false };
@@ -50,6 +51,23 @@ describe("event log", () => {
     const [r] = eventRows([{ kind: "state", state: "ALARM", text: "alarm", time: "t" }]);
     expect(r.kind).toBe("alarm");
     expect(r.text.startsWith("ALARM")).toBe(true);
+  });
+});
+
+describe("fall panel and buzzer (C2, Q4)", () => {
+  const live = { running: true, camera: "ok", warnings: [] };
+  it("shows the large I AM OK only while it is needed", () => {
+    expect(needsOk({ ...live, state: "MONITORING" })).toBe(false);
+    expect(needsOk({ ...live, state: "POSSIBLE_FALL", siren: true })).toBe(true); // the buzzer sounds
+    for (const state of ["CHECK_IN", "PRE_ALARM", "PERSON_LOST", "ALARM"]) expect(needsOk({ ...live, state })).toBe(true);
+    expect(needsOk({ ...live, state: "MONITORING", test: true })).toBe(true);
+    expect(needsOk(null)).toBe(false);
+  });
+  it("says why the buzzer is still on after the person got up", () => {
+    const v = view({ ...live, state: "RECOVERED", siren: true, buzzer_latched: true });
+    expect([v.kind, v.title]).toEqual(["alarm", "BUZZER ON"]);
+    expect(v.text).toMatch(/I AM OK/);
+    expect(view({ ...live, state: "RECOVERED", siren: false }).title).toBe("MONITORING");
   });
 });
 

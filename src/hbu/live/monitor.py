@@ -214,7 +214,8 @@ class LiveMonitor:
         return self._estimator
 
     def _speak_server(self, text: str) -> None:
-        """Offline voice on this computer (pyttsx3 -> WAV -> winsound); never while the siren plays."""
+        """Offline voice on this computer (pyttsx3 -> WAV -> winsound). One sound plays at a time, so a
+        message pauses the buzzer and the buzzer resumes when the message has been spoken."""
         if not self.scfg.alarm.server_sound:
             return
         if self._tts is None:
@@ -224,10 +225,31 @@ class LiveMonitor:
         stem = self.cfg.path(self.cfg.output.dir) / "live" / "speech" / f"msg_{len(self.alarm.messages) % 5}"
 
         def play(path: str | None) -> None:
-            if path and not self.alarm.siren_on:
-                self.player.play(path)
+            if not path:
+                return
+            self.player.play(path)
+            if self.alarm.siren_on:
+                self._resume_buzzer_after(path)
 
         self._tts.speak(text, stem, play)
+
+    def _resume_buzzer_after(self, wav: str | Path) -> None:
+        """Restart the looping buzzer once the spoken message (a WAV of known length) has played."""
+        try:
+            import wave
+
+            with wave.open(str(wav), "rb") as w:
+                seconds = w.getnframes() / float(w.getframerate() or 1)
+        except (OSError, EOFError, wave.Error):
+            seconds = 4.0
+
+        def resume() -> None:
+            if self.alarm.siren_on:
+                self.player.play(self.alarm.siren_path, loop=True)
+
+        timer = threading.Timer(seconds + 0.3, resume)
+        timer.daemon = True
+        timer.start()
 
     # ------------------------------------------------------------------ task assistant (fall has priority)
     def fall_quiet(self) -> bool:
@@ -317,7 +339,7 @@ class LiveMonitor:
             self._record(now, "state", e.reason, state=e.state.value, person=e.person_id)
             log.info("person %s: %s (%s)", e.person_id, e.state.value, e.reason)
         self.alarm.on_events(events, now, self._seconds_to_alarm)
-        self.alarm.tick(now, self.fall.alarm)
+        self.alarm.tick(now, self.episode_active())
         if self._image is not None:
             self._annotate(self._image)  # drawn before the alerts: the snapshot shows the current state
         for a in self.alerts.handle(events, now, snapshot=self._snapshot):
@@ -362,17 +384,26 @@ class LiveMonitor:
             self._handle(events, t)
             return events
 
+    def episode_active(self) -> bool:
+        return any(tr.in_episode for tr in self.fall.trackers.values())
+
     def _gestures(self, persons: list[PersonState], t: float) -> list[FallEvent]:
+        """Both arms raised = "I AM OK": during an episode, and for a latched buzzer after the
+        person got up (N2: only "I AM OK" stops it once the check-in was reached)."""
         lv, events = self.scfg.live, []
         for p in persons:
             tr = self.fall.trackers.get(p.track_id)
-            if tr is None or not tr.in_episode:
+            in_episode = tr is not None and tr.in_episode
+            if not in_episode and not self.alarm.latched:
                 self.gestures.pop(p.track_id, None)
                 continue
             det = self.gestures.setdefault(p.track_id, HoldDetector(lv.arms_up_s))
             if det.update(t, arms_raised(p.pose, lv.arms_up_margin, self.scfg.fall.min_keypoint_conf)):
                 self._record(t, "cancel", "both arms raised: I am OK", source="arms raised", person=p.track_id)
-                events += self.fall.cancel(p.track_id, now=t)
+                if in_episode:
+                    events += self.fall.cancel(p.track_id, now=t)
+                if not self.episode_active():
+                    self.alarm.dismiss()
         return events
 
     def cancel(self, source: str = "button", t: float | None = None, person_id: int | None = None) -> dict[str, Any]:
@@ -380,10 +411,13 @@ class LiveMonitor:
         with self._lock:
             t = self._now() if t is None else t
             test = self.alarm.cancel_test()
+            latched = self.alarm.latched and self.alarm.siren_on
             events = self.fall.cancel(person_id, now=t)
             self._record(t, "cancel", f"I am OK ({source})", source=source)
             self._handle(events, t)
-            return {"cancelled": len(events), "test_alarm_stopped": test}
+            if not self.episode_active():
+                self.alarm.dismiss()  # a latched buzzer after the person got up stops here too
+            return {"cancelled": len(events), "test_alarm_stopped": test, "buzzer_stopped": latched}
 
     def test_alarm(self, t: float | None = None) -> None:
         with self._lock:

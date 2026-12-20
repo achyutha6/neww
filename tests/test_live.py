@@ -179,17 +179,103 @@ def test_siren_stops_after_max_duration_alarm_stays(cfg, scfg):
     assert not m.alarm.siren_on and m.alarm.siren_timed_out and m.status()["state"] == "ALARM"
 
 
-def test_test_alarm_ends_by_itself_and_sends_nothing(cfg, scfg):
+def test_test_alarm_sounds_until_i_am_ok_and_sends_nothing(cfg, scfg):
+    # C2, Q2: by default the test buzzer sounds until "I AM OK", like a real one
     m, sink, player, _ = make_monitor(cfg, scfg)
     m.test_alarm(t=0.0)
     assert m.alarm.siren_on and m.status()["banner"]["text"].startswith("TEST ALARM")
+    m.idle(600.0)
+    assert m.alarm.siren_on and sink.alerts == []
+    m.cancel("keyboard", t=601.0)
+    assert not m.alarm.siren_on and sink.alerts == []
+    # test_alarm_s > 0 (a setting): the test ends by itself
+    m, sink, *_ = make_monitor(cfg, scfg, alarm={"test_alarm_s": 6})
+    m.test_alarm(t=0.0)
     m.idle(3.0)
     assert m.alarm.siren_on
-    m.idle(scfg.alarm.test_alarm_s + 0.1)
+    m.idle(6.1)
     assert not m.alarm.siren_on and sink.alerts == []
-    m.test_alarm(t=10.0)
-    m.cancel("keyboard", t=11.0)
-    assert not m.alarm.siren_on
+
+
+# ---------------------------------------------------------------------- buzzer (C2, Q2, N2)
+def test_buzzer_starts_at_the_first_fall_detection(cfg, scfg):
+    m, sink, player, spoken = make_monitor(cfg, scfg, fall={"indicators": {"response_s": 1000}})
+    seen = {}
+    drive(m, scenario("fall_moving", 10), until=FALL_AT + 12, on_state={
+        S.POSSIBLE_FALL: lambda mon, t: seen.update(possible=(mon.alarm.siren_on, mon.alarm.latched)),
+        S.CHECK_IN: lambda mon, t: seen.update(check_in=(mon.alarm.siren_on, mon.alarm.latched)),
+    })  # fmt: skip
+    assert seen == {"possible": (True, False), "check_in": (True, True)}
+    assert player.calls[0] == ("play", "siren.wav", True) and sink.alerts == []  # no alert before ALARM
+    assert spoken and spoken[0].startswith("Are you OK?")  # the voice check-in is still given
+
+
+def test_buzzer_stops_by_itself_when_the_person_gets_up_before_the_check_in(cfg, scfg):
+    m, sink, player, _ = make_monitor(cfg, scfg)
+    drive(m, scenario("fall_recover", 10))
+    assert first(m, S.POSSIBLE_FALL) is not None and first(m, S.RECOVERED) is not None
+    assert first(m, S.CHECK_IN) is None
+    assert not m.alarm.siren_on and not m.alarm.latched and player.calls[-1][0] == "stop" and sink.alerts == []
+
+
+def test_a_stumble_does_not_leave_the_buzzer_on(cfg, scfg):
+    m, sink, player, _ = make_monitor(cfg, scfg)
+    drive(m, scenario("stumble", 10))
+    assert not m.alarm.siren_on and sink.alerts == [] and m.status()["state"] == "MONITORING"
+
+
+def test_after_the_check_in_only_i_am_ok_stops_the_buzzer(cfg, scfg):
+    m, sink, player, _ = make_monitor(cfg, scfg, fall={"indicators": {"response_s": 1000}})
+    frames = scenario("fall_recover_late", 10)
+    drive(m, frames)
+    assert first(m, S.CHECK_IN) is not None and first(m, S.RECOVERED) is not None
+    s = m.status()
+    assert s["state"] == "RECOVERED" and s["siren"] and s["buzzer_latched"]  # the person got up: still on
+    assert "I am OK" in s["banner"]["text"]
+    m.idle(frames[-1].t + 300)
+    assert m.alarm.siren_on  # no time limit
+    r = m.cancel("button", frames[-1].t + 301)
+    assert r["buzzer_stopped"] and not m.alarm.siren_on and not m.alarm.latched and sink.alerts == []
+
+
+def test_both_arms_raised_stop_a_latched_buzzer(cfg, scfg):
+    m, *_ = make_monitor(cfg, scfg, fall={"indicators": {"response_s": 1000}})
+    frames = scenario("fall_recover_late", 10)
+    drive(m, frames)
+    assert m.alarm.siren_on and m.alarm.latched
+    drive(m, raised_arms_frames(frames[-1].t + 0.1, 2.5, 10))
+    assert not m.alarm.siren_on and any(e.get("source") == "arms raised" for e in m.log)
+
+
+def test_buzzer_only_at_alarm_is_a_setting(cfg, scfg):
+    m, sink, player, _ = make_monitor(cfg, scfg, alarm={"buzzer_from": "alarm"},
+                                      fall={"indicators": {"response_s": 1000}})  # fmt: skip
+    frames = scenario("fall_moving", 10)
+    drive(m, frames, until=FALL_AT + 12)
+    assert m.status()["state"] == "CHECK_IN" and not m.alarm.siren_on and player.calls == []
+    drive(m, [f for f in frames if f.t > FALL_AT + 12])
+    assert first(m, S.ALARM) is not None and m.alarm.siren_on
+
+
+def test_spoken_message_pauses_the_buzzer_then_it_resumes(cfg, scfg, tmp_path):
+    import wave
+
+    m, _, player, _ = make_monitor(cfg, scfg)
+    wav = tmp_path / "msg.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(8000)
+        w.writeframes(b"\0\0" * 800)  # 0.1 s
+    m.alarm.start_siren(0.0)
+    m.player.play(wav)
+    m._resume_buzzer_after(wav)
+    deadline = time.monotonic() + 3
+    while player.calls[-1] != ("play", "siren.wav", True) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert player.calls[-2:] == [("play", "msg.wav", False), ("play", "siren.wav", True)]
+    m.alarm.dismiss()
+    m._resume_buzzer_after(wav)  # dismissed meanwhile: the buzzer does not come back
+    time.sleep(0.6)
+    assert player.calls[-1] == ("stop", "", False) and not m.alarm.siren_on
 
 
 def test_alarm_snapshot_saved_and_attached(cfg, scfg):

@@ -40,7 +40,11 @@ export function view(status: Json | null): View {
     const countdown = cd !== null && cd !== undefined ? `${next} in ${Math.round(cd)} s` : "";
     return v(kind, icon, title, status.test ? "TEST ALARM (no one has fallen)" : text0, countdown);
   }
-  if (status.test) return v("alarm", "bell", "TEST ALARM", "Siren test: no one has fallen");
+  if (status.test) return v("alarm", "bell", "TEST ALARM", "Buzzer test: no one has fallen. Press I AM OK to stop it");
+  if (status.siren) {
+    // N2: the person got up after the check-in; only "I AM OK" stops the buzzer
+    return v("alarm", "siren", "BUZZER ON", "A fall was detected earlier. Press I AM OK or raise both arms to stop the buzzer");
+  }
   if (!status.running) {
     return status.wanted
       ? v("off", "camera", "NO CAMERA", "Waiting for the camera to start")
@@ -52,6 +56,13 @@ export function view(status: Json | null): View {
   }
   const [kind, icon, title, text] = STATE_VIEW[state] ?? STATE_VIEW.MONITORING;
   return v(kind, icon, title, text);
+}
+
+/** C2, Q4: the large "I AM OK" button is shown while the buzzer sounds and during check-in,
+ * warning and alarm; otherwise the fall panel stays compact. */
+export function needsOk(status: Json | null): boolean {
+  if (!status) return false;
+  return Boolean(status.siren || status.test) || ["CHECK_IN", "PRE_ALARM", "PERSON_LOST", "ALARM"].includes(status.state);
 }
 
 export function stateKind(state: string): Kind {

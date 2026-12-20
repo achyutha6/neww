@@ -68,8 +68,9 @@ live:
 alarm:
   speak: true                     # spoken check-in / warning (offline pyttsx3 voice)
   server_sound: true              # play speech and siren on this computer (winsound)
-  siren_max_s: 300                # siren stops after this even if nobody cancels (alarm stays)
-  test_alarm_s: 6
+  buzzer_from: possible_fall      # buzzer from the first fall detection (C2, Q2); 'alarm' = only at ALARM
+  siren_max_s: 0                  # 0 = the buzzer sounds until "I AM OK"; > 0 = stops after this many s (alarm stays)
+  test_alarm_s: 0                 # 0 = the test buzzer sounds until "I AM OK"; > 0 = stops by itself after this
   snapshot: true                  # one annotated JPEG at ALARM (no video is ever saved)
   messages:
     check_in: "Are you OK? If you are OK, raise both arms or press I am OK."

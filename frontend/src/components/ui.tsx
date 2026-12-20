@@ -18,10 +18,11 @@ export function Card({ label, icon, right, children, className = "" }:
   );
 }
 
-export function Hero({ v }: { v: View }) {
+export function Hero({ v, compact = false }: { v: View; compact?: boolean }) {
   return (
-    <div className={`hero hero-${v.kind} k-${v.kind}${v.kind === "alarm" ? " pulse" : ""}`} role="status" aria-live="assertive">
-      <div className="hero-icon"><Icon name={v.icon} size={30} /></div>
+    <div className={`hero hero-${v.kind} k-${v.kind}${v.kind === "alarm" ? " pulse" : ""}${compact ? " hero-compact" : ""}`}
+      role="status" aria-live="assertive">
+      <div className="hero-icon"><Icon name={v.icon} size={compact ? 20 : 30} /></div>
       <div>
         <div className="hero-label">Fall monitor</div>
         <div className="hero-title">{v.title}</div>

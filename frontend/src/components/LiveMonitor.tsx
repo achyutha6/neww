@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, usePoll } from "../api";
 import { Icon } from "../icons";
-import { eventRows, issueText, pretty, view, type Json } from "../status";
+import { eventRows, issueText, needsOk, pretty, view, type Json } from "../status";
 import { Badge, Card, Checklist, Hero, Metric, Notice, Pill } from "./ui";
 
 const ORDER = ["make_tea", "brush_teeth", "take_medicine_reminder"];
@@ -40,7 +40,7 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
   }, []);
 
   const task = s?.task ?? {};
-  const alarm = v.kind === "alarm" && !s?.test;
+  const urgent = needsOk(s); // buzzer, check-in, warning or alarm: large I AM OK; otherwise a compact panel
   let caption: string | null = task.running ? task.next_instruction : null;
   if (task.finished) caption = "Routine complete.";
   if (task.paused) caption = "Routine guidance is paused while the fall check is running.";
@@ -83,12 +83,15 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
         </div>
 
         <div className="stack">
-          <Hero v={v} />
-          {alarm && (
-            <button className="btn btn-danger btn-ok-big" onClick={cancel} disabled={busy === "ok"}>I AM OK</button>
+          <Hero v={v} compact={!urgent} />
+          {urgent && (
+            <button className="btn btn-danger btn-ok-big" onClick={cancel} disabled={busy === "ok"}>
+              I AM OK <span className="kbd">Space</span>
+            </button>
           )}
+          {s?.siren && <p className="small" style={{ margin: 0 }}><Icon name="siren" size={16} /> The buzzer sounds until I AM OK is pressed (or both arms are raised for 2 s).</p>}
           <div className="row">
-            {!alarm && (
+            {!urgent && (
               <button className="btn btn-danger btn-ok" onClick={cancel} disabled={busy === "ok"}>
                 <Icon name="hand" size={20} />I am OK <span className="kbd">Space</span>
               </button>
