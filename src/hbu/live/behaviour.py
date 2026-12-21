@@ -283,9 +283,11 @@ class ObjectScanner:
         on_result: Callable[[float, list[SeenObject]], None],
         detect: Callable[[np.ndarray], list[SeenObject]] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        threads: int = 0,
     ) -> None:
         self.cfg, self.bcfg = cfg, bcfg
         self.allowed, self.on_result = allowed, on_result
+        self.threads = threads  # CPU threads of the scan's detector (0 = no limit); the fall lane keeps its own
         self._detect = detect
         self.clock = clock
         self._model = None
@@ -306,8 +308,13 @@ class ObjectScanner:
             from hbu.perception.detector_tracker import _ensure_weights
 
             self._model = YOLO(_ensure_weights(self.cfg.detector.model, self.cfg.path(self.cfg.detector.weights_dir)))
+            from hbu.perception.detector_tracker import class_ids
+
             names = {n.lower(): i for i, n in self._model.names.items()}
             self._classes = [names[c] for c in self.bcfg.scan_classes if c in names]
+            if self.bcfg.scan_all_classes:  # addition A: every visible object (persons come from the pose)
+                self._classes = class_ids(self._model.names, self.cfg.detector.model_copy(update={"all_classes": True}),
+                                          ("person",))  # fmt: skip
         from hbu.utils.device import resolve_device
 
         r = self._model.predict(
@@ -359,6 +366,9 @@ class ObjectScanner:
         self._thread = None
 
     def _loop(self) -> None:
+        from hbu.live.task_lane import limit_threads
+
+        limit_threads(self.threads)  # this thread only
         while not self._stop.is_set():
             with self._cond:
                 if self._latest is None:

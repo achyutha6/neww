@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -58,6 +59,16 @@ def _ensure_weights(name: str, weights_dir: Path) -> str:
     raise ModelUnavailableError(f"Detector weights not found: {local}")
 
 
+def class_ids(names: dict[int, str], dcfg: Any, extra_exclude: tuple[str, ...] = ()) -> list[int] | None:
+    """Detector class ids to keep: every class but ``exclude`` with ``all_classes`` (addition A),
+    otherwise ``classes_of_interest``. None = all classes."""
+    if getattr(dcfg, "all_classes", False):
+        drop = {c.lower() for c in (*dcfg.exclude, *extra_exclude)}
+        return None if not drop else [i for i, n in names.items() if n.lower() not in drop]
+    wanted = {c.lower() for c in dcfg.classes_of_interest}
+    return [i for i, n in names.items() if n.lower() in wanted] or None
+
+
 class YoloDetectorTracker(DetectorTracker):
     def __init__(self, cfg: Config, vocab: ObjectVocabulary) -> None:
         self.cfg = cfg
@@ -83,9 +94,7 @@ class YoloDetectorTracker(DetectorTracker):
             self._class_ids = None
         else:
             self._model = YOLO(_ensure_weights(dcfg.model, wdir))
-            names = self._model.names
-            wanted = {c.lower() for c in dcfg.classes_of_interest}
-            self._class_ids = [i for i, n in names.items() if n.lower() in wanted] or None
+            self._class_ids = class_ids(self._model.names, dcfg)
         log.info("Detector loaded (%s) on %s", "YOLO-World" if dcfg.open_vocab.enabled else dcfg.model, self.device)
 
     def reset(self) -> None:

@@ -163,7 +163,9 @@ class BehaviourCfg(_S):
     """Behaviour layer: context activities, sitting / screen / phone time, inactivity, records."""
 
     enabled: bool = True
-    scan_interval_s: float = 3.0  # low-rate object scan (phone, computer, book)
+    scan_interval_s: float = 3.0  # object scan at most this often (real time)
+    scan_all_classes: bool = False  # addition A: every class but detector.exclude and person (else scan_classes)
+    show_boxes: bool = True  # labelled boxes of the scanned objects on the live view
     scan_imgsz: int = 320
     scan_conf: float = 0.35
     scan_classes: list[str] = Field(default_factory=lambda: ["cell phone", "laptop", "keyboard", "mouse", "book"])

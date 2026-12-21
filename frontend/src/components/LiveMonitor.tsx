@@ -66,6 +66,9 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
             {s?.camera === "reconnecting" && s?.camera_error && (
               <p className="small muted" style={{ margin: "6px 0 0" }}>Camera check: {s.camera_error}. Close other apps that use the camera, check the camera switch or privacy shutter.</p>
             )}
+            {s?.running && s?.behaviour?.scan?.paused && (
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Object boxes paused: keeping the fall monitor fast.</p>
+            )}
             {caption && <div className="caption" aria-live="polite"><Icon name="message" size={20} />{caption}</div>}
             <div className="health">
               <Pill kind={s?.camera === "ok" ? "ok" : s?.camera === "reconnecting" ? "warn" : "off"} icon="camera">

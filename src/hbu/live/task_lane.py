@@ -107,6 +107,18 @@ def lane_config(
     )
 
 
+def fall_gate_step(is_open: bool, rate: float | None, low: float, high: float) -> bool:
+    """Hysteresis of the fall-priority gate: closes below ``low`` fall-lane fps, reopens at ``high``;
+    ``rate`` None (too little history) keeps the current state."""
+    if rate is None:
+        return is_open
+    if is_open and rate < low:
+        return False
+    if not is_open and rate >= high:
+        return True
+    return is_open
+
+
 def limit_threads(n: int) -> dict[str, Any]:
     """Caps the CPU threads of the models run by the calling thread, and reports what took effect.
 
@@ -297,13 +309,11 @@ class TaskLane:
         ``min_fall_fps``, opens again once it is at least ``resume_fall_fps``."""
         if self.fall_rate is None or self.tcfg.gate_window_s <= 0:  # 0 = gate off
             return True
+        was_open = self.gate_open
         rate = self.fall_rate(self.tcfg.gate_window_s)
-        if rate is not None:
-            if self.gate_open and rate < self.tcfg.min_fall_fps:
-                self.gate_open = False
-                log.info("Live analysis paused: fall lane at %.1f fps", rate)
-            elif not self.gate_open and rate >= self.tcfg.resume_fall_fps:
-                self.gate_open = True
+        self.gate_open = fall_gate_step(was_open, rate, self.tcfg.min_fall_fps, self.tcfg.resume_fall_fps)
+        if was_open and not self.gate_open:
+            log.info("Live analysis paused: fall lane at %.1f fps", rate)
         return self.gate_open
 
     def _gate(self) -> bool:

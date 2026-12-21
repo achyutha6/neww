@@ -71,6 +71,8 @@ class DetectorCfg(_Section):
     conf: float = 0.3
     iou: float = 0.5
     classes_of_interest: list[str] = Field(default_factory=list)
+    all_classes: bool = False  # addition A: every class of the model (80 COCO) instead of classes_of_interest
+    exclude: list[str] = Field(default_factory=list)  # classes never reported, with all_classes (live and offline)
     open_vocab: OpenVocabCfg = Field(default_factory=OpenVocabCfg)
 
 
@@ -217,6 +219,7 @@ class OverlayCfg(_Section):
     font_scale: float = 0.5
     draw_hands: bool = True
     draw_interactions: bool = True
+    max_object_labels: int = 12  # at most this many object boxes per frame (highest confidence first)
 
 
 class AppCfg(_Section):

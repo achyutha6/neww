@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 
 from hbu.config import OverlayCfg
+from hbu.pose.keypoints import SKELETON_EDGES
 from hbu.schemas import FrameContext, Priority
 
 HAND_EDGES = [
@@ -51,6 +52,16 @@ STEP_MARKS = {
     "skipped_optional": ("[-]", (150, 150, 150)),
 }
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+
+
+def draw_skeleton(img: np.ndarray, kps: np.ndarray, colour: tuple[int, int, int], min_conf: float = 0.3) -> None:
+    k = np.asarray(kps)
+    for a, b in SKELETON_EDGES:
+        if k[a, 2] >= min_conf and k[b, 2] >= min_conf:
+            cv2.line(img, (int(k[a, 0]), int(k[a, 1])), (int(k[b, 0]), int(k[b, 1])), colour, 2, cv2.LINE_AA)
+    for x, y, c in k:
+        if c >= min_conf:
+            cv2.circle(img, (int(x), int(y)), 3, colour, -1, cv2.LINE_AA)
 
 
 def _color_for(label: str) -> tuple[int, int, int]:
@@ -110,13 +121,14 @@ class Overlay:
         for p in ctx.persons:
             b = p.bbox
             cv2.rectangle(img, (int(b.x1), int(b.y1)), (int(b.x2), int(b.y2)), (200, 200, 200), 1)
+            if p.pose is not None:  # body keypoints (pose.enabled)
+                draw_skeleton(img, p.pose, (80, 200, 80))
             _text(
                 img, f"person #{p.track_id}", (int(b.x1) + 3, int(b.y1) + 14), s * 0.9, (230, 230, 230), bg=(60, 60, 60)
             )
         highlighted = set(self._highlight) if ctx.frame_idx <= self._highlight_until else set()
-        for o in ctx.objects:
-            if o.label == "table":
-                continue
+        shown = sorted((o for o in ctx.objects if o.label != "table"), key=lambda o: (o.ghost, -o.conf))
+        for o in shown[: max(0, self.cfg.max_object_labels)]:  # clutter cap, most confident first
             b = o.bbox
             color = _color_for(o.label)
             thick = 1 if o.ghost else 2

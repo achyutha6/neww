@@ -37,6 +37,8 @@ detector:
   classes_of_interest: [person, cup, wine glass, bottle, vase, bowl, spoon, fork, knife,
                         dining table, cell phone, book, laptop, keyboard, mouse, remote,
                         scissors, toothbrush, chair, backpack, handbag]
+  all_classes: true       # addition A: every visible object (all 80 COCO classes) instead of the list above
+  exclude: []             # COCO class names never reported, e.g. [potted plant, tv]; conf above is the threshold
   open_vocab:
     enabled: false        # YOLO-World open-vocabulary detector (needs extra weights)
     model: yolov8s-worldv2.pt
@@ -65,7 +67,7 @@ hands:
   every_n_frames: 1              # run the hand landmarker every N frames (reuse last result between)
 
 pose:
-  enabled: false          # optional body keypoints (YOLOv8-pose)
+  enabled: true           # body keypoints (YOLOv8-pose): skeleton drawn in analysed videos (addition A)
   model: yolov8n-pose.pt
 
 interaction:
@@ -161,6 +163,7 @@ overlay:
   font_scale: 0.5
   draw_hands: true
   draw_interactions: true
+  max_object_labels: 12   # clutter cap: at most this many object boxes per frame (highest confidence first)
 
 app:
   max_upload_mb: 200

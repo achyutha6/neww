@@ -7,11 +7,11 @@ from typing import Any
 import cv2
 import numpy as np
 
-from hbu.assist.overlay import _text
-from hbu.pose.keypoints import SKELETON_EDGES
+from hbu.assist.overlay import _text, draw_skeleton
 from hbu.schemas import PersonState
 
 GREEN, ORANGE, RED, GREY = (80, 200, 80), (0, 165, 255), (40, 40, 230), (170, 170, 170)
+OBJECT = (150, 110, 0)  # BGR teal: detected objects (not a fall-state colour)
 HAND_OBJECT = (160, 90, 20)  # BGR blue chip: what the hand is doing with an object (task lane)
 STATE_COLOUR = {
     "MONITORING": GREEN,
@@ -26,19 +26,25 @@ STATE_COLOUR = {
 }
 
 
-def draw_skeleton(img: np.ndarray, kps: np.ndarray, colour: tuple[int, int, int], min_conf: float = 0.3) -> None:
-    k = np.asarray(kps)
-    for a, b in SKELETON_EDGES:
-        if k[a, 2] >= min_conf and k[b, 2] >= min_conf:
-            cv2.line(img, (int(k[a, 0]), int(k[a, 1])), (int(k[b, 0]), int(k[b, 1])), colour, 2, cv2.LINE_AA)
-    for x, y, c in k:
-        if c >= min_conf:
-            cv2.circle(img, (int(x), int(y)), 3, colour, -1, cv2.LINE_AA)
+def draw_objects(img: np.ndarray, objects: list[Any], max_labels: int = 12) -> None:
+    """Labelled boxes of the detected objects (addition A), highest confidence first, at most ``max_labels``."""
+    for o in sorted(objects, key=lambda o: -o.conf)[: max(0, max_labels)]:
+        b = o.bbox
+        cv2.rectangle(img, (int(b.x1), int(b.y1)), (int(b.x2), int(b.y2)), OBJECT, 2)
+        _text(img, f"{o.label} {o.conf:.2f}", (int(b.x1), max(44, int(b.y1) - 4)), 0.45, (255, 255, 255), 1, bg=OBJECT)
 
 
-def draw_live(img: np.ndarray, persons: list[PersonState], status: dict[str, Any]) -> np.ndarray:
+def draw_live(
+    img: np.ndarray,
+    persons: list[PersonState],
+    status: dict[str, Any],
+    objects: list[Any] | None = None,
+    max_labels: int = 12,
+) -> np.ndarray:
     out = img.copy()
     h, w = out.shape[:2]
+    if objects:
+        draw_objects(out, objects, max_labels)  # under the skeletons and the state labels
     by_id = {p["person_id"]: p for p in status.get("persons", [])}
     for p in persons:
         state = by_id.get(p.track_id, {}).get("state", "MONITORING")

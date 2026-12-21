@@ -83,10 +83,14 @@ alarm:
 # daily activity records. Advisory only: it never delays, replaces or mutes a fall alarm.
 behaviour:
   enabled: true
-  scan_interval_s: 3              # object scan (phone, laptop / keyboard / mouse, book) at most every 3 s
+  scan_interval_s: 1              # object scan at most every 1 s (real time); paused like the analysis while
+                                  #   the fall lane's 10 s rate is below tasks.min_fall_fps (tasks.gate_*)
+  scan_all_classes: true          # addition A: every visible object (80 COCO classes but detector.exclude in
+                                  #   configs/default.yaml, and person: drawn by the fall lane)
+  show_boxes: true                # labelled boxes on the live view (at most overlay.max_object_labels)
   scan_imgsz: 320                 # small detector input: about 50-90 ms per scan on this laptop's CPU
   scan_conf: 0.35
-  scan_classes: [cell phone, laptop, keyboard, mouse, book]
+  scan_classes: [cell phone, laptop, keyboard, mouse, book]   # used when scan_all_classes is false
   object_memory_s: 8              # a seen object counts this long (the scan is slow)
   near_hand: 0.25                 # object within 0.25 body heights of a wrist (phone: or the face)
   sit_break_min: 45               # "stand up and stretch" after 45 min sitting (0 = off)

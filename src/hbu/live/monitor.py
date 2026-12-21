@@ -129,6 +129,8 @@ class LiveMonitor:
         self._analysis_source = False  # True while a real webcam is monitored (continuous analysis runs)
         self.behaviour: BehaviourMonitor | None = None
         self._scanner: ObjectScanner | None = None
+        self._scan_open = False  # fall-priority gate of the object scan (opens once the fall lane is fast)
+        self.seen_objects: tuple[float, list[SeenObject]] = (-1e9, [])  # (clock time, objects) for the live boxes
         self._slot = LatestFrame()
         self._source_checks_quality = True
         self.sinks: list[AlertSink] = []
@@ -313,8 +315,33 @@ class LiveMonitor:
 
     def _lane_objects(self, t: float, seen: list[tuple[str, float, Any]]) -> None:
         """The analysis lane's detections feed the behaviour layer (its own scan is idle meanwhile)."""
+        self._scan_result(t, [SeenObject(label.lower(), conf, box, t) for label, conf, box in seen])
+
+    def _scan_result(self, t: float, objs: list[SeenObject]) -> None:
+        """Detected objects: kept for the labelled boxes on the live view, and given to the behaviour layer."""
+        self.seen_objects = (self.clock(), objs)
         if self.behaviour is not None:
-            self.behaviour.on_objects(t, [SeenObject(label.lower(), conf, box, t) for label, conf, box in seen])
+            self.behaviour.on_objects(t, objs)
+
+    def _scan_gate(self) -> bool:
+        """Fall priority for the object scan, as for the analysis lane: paused while the fall lane's rate
+        over ``tasks.gate_window_s`` is below ``min_fall_fps``, resumed at ``resume_fall_fps``."""
+        from hbu.live.task_lane import fall_gate_step
+
+        t = self.scfg.tasks
+        if t.gate_window_s <= 0:
+            return True
+        self._scan_open = fall_gate_step(
+            self._scan_open, self.fall_rate(t.gate_window_s), t.min_fall_fps, t.resume_fall_fps
+        )
+        return self._scan_open
+
+    def live_boxes(self) -> list[SeenObject]:
+        """Objects of the latest scan while still fresh (two scan periods, at least 2 s)."""
+        if not self.scfg.behaviour.show_boxes:
+            return []
+        at, objs = self.seen_objects
+        return objs if self.clock() - at <= max(2.0, 2.5 * self.scfg.behaviour.scan_interval_s) else []
 
     def start_task(self, routine: str, pipeline_factory: Any = None, threaded: bool = True) -> dict[str, Any]:
         """``routine`` = a routine id, or ``""`` for continuous analysis without a routine (C1)."""
@@ -483,7 +510,9 @@ class LiveMonitor:
             self.warnings.pop("image", None)
 
     def _annotate(self, image: np.ndarray) -> None:
-        self.annotated = draw_live(image, self.persons, self.status(brief=True))
+        self.annotated = draw_live(
+            image, self.persons, self.status(brief=True), self.live_boxes(), self.cfg.overlay.max_object_labels
+        )
         ok, buf = cv2.imencode(".jpg", self.annotated, [cv2.IMWRITE_JPEG_QUALITY, self.scfg.live.jpeg_quality])
         if ok:
             self._jpeg = buf.tobytes()
@@ -578,6 +607,8 @@ class LiveMonitor:
             "running": sc is not None,
             "ms": round(sum(sc.scan_ms) / len(sc.scan_ms)) if sc and sc.scan_ms else None,
             "error": sc.error if sc else None,
+            "interval_s": self.scfg.behaviour.scan_interval_s,
+            "paused": sc is not None and self.scfg.tasks.gate_window_s > 0 and not self._scan_open,
         }
         out["records_saved"] = self.behaviour.persist
         return out
@@ -622,9 +653,10 @@ class LiveMonitor:
         if self.behaviour is not None:
             self.behaviour.set_persist(src.live)  # daily records only for a live camera
             busy = lambda: self.task_lane is not None and self.task_lane.running  # noqa: E731
+            self._scan_open = False
             self._scanner = ObjectScanner(
-                self.cfg, self.scfg.behaviour, lambda: self.fall_quiet() and not busy(), self.behaviour.on_objects,
-                clock=self.clock,
+                self.cfg, self.scfg.behaviour, lambda: self.fall_quiet() and not busy() and self._scan_gate(),
+                self._scan_result, clock=self.clock, threads=self.scfg.tasks.analysis_threads,
             )  # fmt: skip
             self._scanner.start()
         th = threading.Thread(target=self._loop, args=(src,), name="fall-processing", daemon=True)
