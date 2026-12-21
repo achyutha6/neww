@@ -62,7 +62,8 @@ class PerceptionCfg(_Section):
 class OpenVocabCfg(_Section):
     enabled: bool = False
     model: str = "yolov8s-worldv2.pt"
-    classes: list[str] = Field(default_factory=list)
+    classes: list[str] = Field(default_factory=list)  # offline videos, when enabled (replaces the COCO detector)
+    live_classes: list[str] = Field(default_factory=list)  # the live YOLO-World scan (objects COCO lacks)
 
 
 class DetectorCfg(_Section):

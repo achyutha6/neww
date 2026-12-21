@@ -69,6 +69,9 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
             {s?.running && s?.behaviour?.scan?.paused && (
               <p className="small muted" style={{ margin: "6px 0 0" }}>Object boxes paused: keeping the fall monitor fast.</p>
             )}
+            {s?.behaviour?.open_vocab_scan?.error && (
+              <p className="small muted" style={{ margin: "6px 0 0" }}>Extra objects (keys, wallet, pan): {s.behaviour.open_vocab_scan.error}. See Help, Limitations.</p>
+            )}
             {caption && <div className="caption" aria-live="polite"><Icon name="message" size={20} />{caption}</div>}
             <div className="health">
               <Pill kind={s?.camera === "ok" ? "ok" : s?.camera === "reconnecting" ? "warn" : "off"} icon="camera">

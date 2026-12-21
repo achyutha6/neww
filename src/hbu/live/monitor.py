@@ -105,8 +105,9 @@ class LiveMonitor:
         wall: Callable[[], float] = time.time,
         env_file: str | Path | None = None,
     ) -> None:
-        self.cfg = cfg
         self.scfg = scfg or safety_config(cfg)
+        perf = self.scfg.performance  # speed profile: model sizes for the fall lane and the object scan
+        self.cfg = cfg.updated({"pose": {"model": perf.pose_model}, "detector": {"model": perf.detector_model}})
         self._scfg_from_file = scfg is None
         self.clock, self.wall = clock, wall
         self.alerts_dir = cfg.path(self.scfg.alerts.dir)
@@ -129,8 +130,10 @@ class LiveMonitor:
         self._analysis_source = False  # True while a real webcam is monitored (continuous analysis runs)
         self.behaviour: BehaviourMonitor | None = None
         self._scanner: ObjectScanner | None = None
+        self._ov_scanner: ObjectScanner | None = None  # optional YOLO-World scan (Step 10)
         self._scan_open = False  # fall-priority gate of the object scan (opens once the fall lane is fast)
         self.seen_objects: tuple[float, list[SeenObject]] = (-1e9, [])  # (clock time, objects) for the live boxes
+        self.seen_extra: tuple[float, list[SeenObject]] = (-1e9, [])  # the YOLO-World scan's objects
         self._slot = LatestFrame()
         self._source_checks_quality = True
         self.sinks: list[AlertSink] = []
@@ -323,6 +326,11 @@ class LiveMonitor:
         if self.behaviour is not None:
             self.behaviour.on_objects(t, objs)
 
+    def _extra_result(self, t: float, objs: list[SeenObject]) -> None:
+        self.seen_extra = (self.clock(), objs)
+        if self.behaviour is not None:
+            self.behaviour.on_objects(t, objs)
+
     def _scan_gate(self) -> bool:
         """Fall priority for the object scan, as for the analysis lane: paused while the fall lane's rate
         over ``tasks.gate_window_s`` is below ``min_fall_fps``, resumed at ``resume_fall_fps``."""
@@ -340,8 +348,12 @@ class LiveMonitor:
         """Objects of the latest scan while still fresh (two scan periods, at least 2 s)."""
         if not self.scfg.behaviour.show_boxes:
             return []
-        at, objs = self.seen_objects
-        return objs if self.clock() - at <= max(2.0, 2.5 * self.scfg.behaviour.scan_interval_s) else []
+        b, now = self.scfg.behaviour, self.clock()
+        out = []
+        for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
+            if now - at <= max(2.0, 2.5 * every):
+                out += objs
+        return out
 
     def start_task(self, routine: str, pipeline_factory: Any = None, threaded: bool = True) -> dict[str, Any]:
         """``routine`` = a routine id, or ``""`` for continuous analysis without a routine (C1)."""
@@ -443,6 +455,8 @@ class LiveMonitor:
                 log.exception("Behaviour layer error")
         if self._scanner is not None and not (self.task_lane is not None and self.task_lane.running):
             self._scanner.submit(image, t)
+        if self._ov_scanner is not None:
+            self._ov_scanner.submit(image, t)
         if self.task_lane is not None:
             self.task_lane.submit(image, t, persons)
         return events
@@ -610,6 +624,12 @@ class LiveMonitor:
             "interval_s": self.scfg.behaviour.scan_interval_s,
             "paused": sc is not None and self.scfg.tasks.gate_window_s > 0 and not self._scan_open,
         }
+        ov = self._ov_scanner
+        out["open_vocab_scan"] = {
+            "running": ov is not None,
+            "ms": round(sum(ov.scan_ms) / len(ov.scan_ms)) if ov and ov.scan_ms else None,
+            "error": ov.error if ov else None,
+        }
         out["records_saved"] = self.behaviour.persist
         return out
 
@@ -659,6 +679,12 @@ class LiveMonitor:
                 self._scan_result, clock=self.clock, threads=self.scfg.tasks.analysis_threads,
             )  # fmt: skip
             self._scanner.start()
+            if self.scfg.behaviour.open_vocab_scan:  # optional, slower, same fall gate (shared state)
+                self._ov_scanner = ObjectScanner(
+                    self.cfg, self.scfg.behaviour, lambda: self.fall_quiet() and self._scan_gate(),
+                    self._extra_result, clock=self.clock, threads=self.scfg.tasks.analysis_threads, open_vocab=True,
+                )  # fmt: skip
+                self._ov_scanner.start()
         th = threading.Thread(target=self._loop, args=(src,), name="fall-processing", daemon=True)
         th.start()
         self._threads = [th]
@@ -675,9 +701,10 @@ class LiveMonitor:
         for th in self._threads:
             th.join(timeout=5)
         self._threads = []
-        if self._scanner is not None:
-            self._scanner.stop()
-            self._scanner = None
+        for sc in (self._scanner, self._ov_scanner):
+            if sc is not None:
+                sc.stop()
+        self._scanner = self._ov_scanner = None
         if self.behaviour is not None:
             self.behaviour.close()
         if self.task_lane is not None and self.task_lane.analysing:

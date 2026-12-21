@@ -42,7 +42,9 @@ detector:
   open_vocab:
     enabled: false        # YOLO-World open-vocabulary detector (needs extra weights)
     model: yolov8s-worldv2.pt
-    classes: [person, kettle, cup, mug, spoon, tea bag, sugar bowl, milk carton, bowl, table, bottle]
+    classes: [person, kettle, cup, mug, spoon, tea bag, sugar bowl, milk carton, bowl, table, bottle, keys, wallet,
+              cutting board, pan, pot, vegetables]   # offline videos when enabled (replaces the COCO detector)
+    live_classes: [keys, wallet, cutting board, pan, pot, vegetables]   # live scan (behaviour.open_vocab_scan)
 
 vocabulary_file: configs/object_vocabulary.yaml
 safety_file: configs/safety.yaml   # fall monitoring thresholds (real-time seconds)

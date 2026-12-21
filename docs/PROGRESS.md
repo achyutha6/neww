@@ -366,3 +366,12 @@ perception) because no real labelled clips exist yet.
 - Fall-monitor speed NOT confirmed (installed HBU running, about 36 % CPU, plus VS Code): benchmark fall lane with the 1 s scan 6.67 fps, min 4.96, 100 % >= 4; a later A/B under heavier load: scan off 4.51 / 4.84 fps, scan on 4.26 / 4.24 (about 55-60 % of 2 s samples >= 4 in both). Needs a webcam measurement with the installed HBU stopped.
 - No real video in the project to show boxes and skeleton on real footage (SYNTHETIC renders have no detectable person); checked by unit tests only.
 - Webcam (installed HBU stopped, mains, 60 samples of 2 s, defaults: scan on, analysis off): fall lane median 4.7 fps, min 2.9, only 73 % of samples >= 4; the gate paused the scan in 28 of 60; CPU 55 %. No object detected in any sample (phone, cup and book held up): cause unclear. The 4 fps rule is NOT met with the 1 s scan.
+
+## Client requirements, Step 9: speed profiles (requirement 12, Q10): 2026-12-21
+- `performance.profile: low | balanced | high` (configs/safety.yaml; presets in `safety/config.py` PROFILES): pose and detector model size (n/s/m), pose, scan and analysis input sizes, scan interval, analysis rate. A profile only fills values not set explicitly in safety.yaml or safety.local.yaml. Default `low` (this laptop): object scan back to every 3 s (1 s broke the 4 fps rule, Step 8).
+- `scripts/live_merge_benchmark.py --profile NAME`. Benchmark `low` (tea video, installed HBU running): fall lane 6.45 fps, min 5.0, 100 % >= 4 with the 3 s scan; 5.0 fps, min 4.96, 100 % with the optional analysis. `balanced` / `high` NOT measured: their weights (yolov8s, yolov8m, yolov8s-pose) are not on this PC and are only downloaded on first use.
+- Tests: tests/test_profiles.py (7). Webcam speed with `low` not re-measured (the installed HBU was kept running).
+
+## Client requirements, Step 10: YOLO-World, optional (addition A): 2026-12-21
+- `behaviour.open_vocab_scan` (off): a second live scan with YOLO-World for `detector.open_vocab.live_classes` (keys, wallet, cutting board, pan, pot, vegetables) every `open_vocab_interval_s` (6 s), same fall gate and thread limit; its boxes join the live view; a load failure shows on the Live page, the fall lane is unaffected. Offline videos: `detector.open_vocab.enabled` as before (its class list now also has these objects).
+- NOT verified with the real model: the CLIP package and YOLO-World weights are not installed (internet needed once); keys and wallet are best-effort (N1). Tests: tests/test_open_vocab.py (4, with fakes).

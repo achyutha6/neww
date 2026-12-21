@@ -49,7 +49,7 @@ live:
   camera_warmup_frames: 5         # frames discarded after opening (the first ones are often white or black)
   frame_width: 640
   frame_height: 480
-  pose_imgsz: 416                 # YOLOv8n-pose input size (smaller = faster on a CPU)
+  # pose_imgsz: set by performance.profile (uncomment to override)
   max_process_fps: 10             # never process faster than this (saves CPU)
   reconnect_min_s: 1.0            # camera lost -> reconnect with backoff ...
   reconnect_max_s: 10.0           # ... up to this
@@ -83,12 +83,17 @@ alarm:
 # daily activity records. Advisory only: it never delays, replaces or mutes a fall alarm.
 behaviour:
   enabled: true
-  scan_interval_s: 1              # object scan at most every 1 s (real time); paused like the analysis while
-                                  #   the fall lane's 10 s rate is below tasks.min_fall_fps (tasks.gate_*)
+  # scan_interval_s: set by performance.profile (uncomment to override); paused like the analysis
+                                  #   while the fall lane's 10 s rate is below tasks.min_fall_fps (tasks.gate_*)
   scan_all_classes: true          # addition A: every visible object (80 COCO classes but detector.exclude in
                                   #   configs/default.yaml, and person: drawn by the fall lane)
   show_boxes: true                # labelled boxes on the live view (at most overlay.max_object_labels)
-  scan_imgsz: 320                 # small detector input: about 50-90 ms per scan on this laptop's CPU
+  open_vocab_scan: false          # Step 10, optional: YOLO-World for objects COCO lacks (keys, wallet, cutting
+                                  #   board, pan, pot, vegetables: detector.open_vocab.live_classes, default.yaml);
+                                  #   best-effort (N1); needs the CLIP package and about 25-50 MB of weights once
+  open_vocab_interval_s: 6        # at most every 6 s: much slower than the COCO scan on this CPU
+  open_vocab_conf: 0.2
+  # scan_imgsz: set by performance.profile (uncomment to override)
   scan_conf: 0.35
   scan_classes: [cell phone, laptop, keyboard, mouse, book]   # used when scan_all_classes is false
   object_memory_s: 8              # a seen object counts this long (the scan is slow)
@@ -141,8 +146,8 @@ tasks:
                                   #   interactions, activities, descriptions; real webcam only. OFF by default:
                                   #   on the i5-8350U test laptop the fall monitor stayed >= 4 fps in only 75 %
                                   #   of the samples with it on (target 90 %); see docs/PROGRESS.md, Step 7b
-  analysis_fps: 3                 # frame skipping: analyse at most this many frames/s (fall lane has priority)
-  analysis_imgsz: 320             # detector input size in the analysis (smaller = lighter; routines use imgsz)
+  # analysis_fps: set by performance.profile (uncomment to override)
+  # analysis_imgsz: set by performance.profile (uncomment to override)
   analysis_detect_every: 3        # object detection on every 3rd analysis frame, tracked in between
   analysis_threads: 2             # CPU threads for the analysis detector (per thread: the fall lane keeps its
                                   #   own); MediaPipe's hand model has no thread setting
@@ -172,3 +177,10 @@ records:
   keep_days: 30                   # delete analyses, live event logs and daily activity files older than this (0 = keep)
   save_analyses: true             # each finished video analysis -> outputs/records/analyses/
   save_live_events: true          # live camera event log -> outputs/records/events_YYYY-MM-DD.jsonl
+
+# Speed profile (requirement 12): low | balanced | high. It sets the model sizes, input sizes and rates
+# (src/hbu/safety/config.py PROFILES) unless a value is set explicitly above or in safety.local.yaml.
+# low = this laptop (i5-8350U, no GPU). balanced / high download larger models on first use and need a
+# faster CPU or a GPU; check the fall-monitor speed (>= 4 fps) with scripts/live_merge_benchmark.py.
+performance:
+  profile: low

@@ -166,6 +166,9 @@ class BehaviourCfg(_S):
     scan_interval_s: float = 3.0  # object scan at most this often (real time)
     scan_all_classes: bool = False  # addition A: every class but detector.exclude and person (else scan_classes)
     show_boxes: bool = True  # labelled boxes of the scanned objects on the live view
+    open_vocab_scan: bool = False  # Step 10: YOLO-World scan for detector.open_vocab.classes (keys, wallet...)
+    open_vocab_interval_s: float = 6.0  # slower than the COCO scan (much heavier on a CPU)
+    open_vocab_conf: float = 0.2
     scan_imgsz: int = 320
     scan_conf: float = 0.35
     scan_classes: list[str] = Field(default_factory=lambda: ["cell phone", "laptop", "keyboard", "mouse", "book"])
@@ -202,6 +205,64 @@ class RecordsCfg(_S):
     save_live_events: bool = True  # live camera event log -> events_YYYY-MM-DD.jsonl in behaviour.records_dir
 
 
+# Speed profiles (requirement 12, Q10). A profile fills in these settings unless they are set explicitly
+# in configs/safety.yaml or configs/safety.local.yaml (explicit values always win). "low" is tuned for
+# the i5-8350U test laptop (4 cores, no GPU); "balanced" and "high" use larger models (downloaded on
+# first use) and need a faster CPU or a GPU. The fall lane must stay >= tasks.min_fall_fps.
+PROFILES: dict[str, dict[str, object]] = {
+    "low": {
+        "performance.pose_model": "yolov8n-pose.pt",
+        "performance.detector_model": "yolov8n.pt",
+        "live.pose_imgsz": 416,
+        "behaviour.scan_imgsz": 320,
+        "behaviour.scan_interval_s": 3.0,
+        "tasks.analysis_imgsz": 320,
+        "tasks.analysis_fps": 3.0,
+    },
+    "balanced": {
+        "performance.pose_model": "yolov8n-pose.pt",
+        "performance.detector_model": "yolov8s.pt",
+        "live.pose_imgsz": 480,
+        "behaviour.scan_imgsz": 416,
+        "behaviour.scan_interval_s": 2.0,
+        "tasks.analysis_imgsz": 416,
+        "tasks.analysis_fps": 3.0,
+    },
+    "high": {
+        "performance.pose_model": "yolov8s-pose.pt",
+        "performance.detector_model": "yolov8m.pt",
+        "live.pose_imgsz": 640,
+        "behaviour.scan_imgsz": 640,
+        "behaviour.scan_interval_s": 1.0,
+        "tasks.analysis_imgsz": 640,
+        "tasks.analysis_fps": 5.0,
+    },
+}
+
+
+class PerformanceCfg(_S):
+    """Speed profile; the model names come from it unless set here explicitly."""
+
+    profile: Literal["low", "balanced", "high"] = "low"
+    pose_model: str = "yolov8n-pose.pt"  # fall lane (and the skeleton)
+    detector_model: str = "yolov8n.pt"  # live object scan and analysis
+
+
+def apply_profile(data: dict) -> dict:
+    """Fill the profile's settings into ``data`` where they are not set explicitly."""
+    perf = data.setdefault("performance", {}) or {}
+    data["performance"] = perf
+    name = perf.get("profile", "low")
+    if name not in PROFILES:
+        raise ValueError(f"performance.profile must be one of {sorted(PROFILES)}, not {name!r}")
+    for path, value in PROFILES[name].items():
+        section, key = path.split(".")
+        sec = data.get(section) or {}
+        data[section] = sec
+        sec.setdefault(key, value)
+    return data
+
+
 class SafetyCfg(_S):
     fall: FallCfg = Field(default_factory=FallCfg)
     actions: ActionsCfg = Field(default_factory=ActionsCfg)
@@ -211,6 +272,7 @@ class SafetyCfg(_S):
     alarm: AlarmCfg = Field(default_factory=AlarmCfg)
     alerts: AlertsCfg = Field(default_factory=AlertsCfg)
     records: RecordsCfg = Field(default_factory=RecordsCfg)
+    performance: PerformanceCfg = Field(default_factory=PerformanceCfg)
 
     def updated(self, overrides: dict) -> SafetyCfg:
         from hbu.config import _deep_merge
@@ -233,14 +295,17 @@ def local_settings_path(path: str | Path) -> Path:
     return p.with_name(p.stem + ".local" + p.suffix)
 
 
-def load_safety_config(path: str | Path) -> SafetyCfg:
+def load_safety_config(path: str | Path, profile: str | None = None) -> SafetyCfg:
+    """``profile`` replaces ``performance.profile`` (e.g. for the benchmark)."""
     from hbu.config import _deep_merge
 
     data = load_yaml(path) or {}
     local = local_settings_path(path)
     if local.is_file():
         data = _deep_merge(data, load_yaml(local) or {})
-    return SafetyCfg.model_validate(data)
+    if profile:
+        data = _deep_merge(data, {"performance": {"profile": profile}})
+    return SafetyCfg.model_validate(apply_profile(data))
 
 
 def safety_config(cfg: Config) -> SafetyCfg:

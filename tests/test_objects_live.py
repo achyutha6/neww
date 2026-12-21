@@ -28,7 +28,7 @@ def scfg(cfg, tmp_path):
 def test_defaults_detect_every_object_and_draw_the_skeleton(cfg, scfg):
     assert cfg.detector.all_classes and cfg.detector.exclude == [] and cfg.pose.enabled
     b = scfg.behaviour
-    assert b.scan_all_classes and b.show_boxes and b.scan_interval_s == 1
+    assert b.scan_all_classes and b.show_boxes and b.scan_interval_s == 3  # profile "low"
     assert cfg.overlay.max_object_labels > 0
 
 
@@ -80,7 +80,7 @@ def test_live_boxes_are_fresh_and_feed_the_behaviour_layer(cfg, scfg):
         m._scan_result(5.0, [phone])
         assert m.live_boxes() == [phone]
         assert any(o.label == "cell phone" for o in m.behaviour.objects)
-        clock["t"] += 3.0  # older than two scan periods (1 s each, at least 2 s)
+        clock["t"] += 2.5 * m.scfg.behaviour.scan_interval_s + 0.1  # older than 2.5 scan periods
         assert m.live_boxes() == []
         m._scan_result(6.0, [phone])
         m.scfg = m.scfg.updated({"behaviour": {"show_boxes": False}})

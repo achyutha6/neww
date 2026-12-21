@@ -284,8 +284,11 @@ class ObjectScanner:
         detect: Callable[[np.ndarray], list[SeenObject]] | None = None,
         clock: Callable[[], float] = time.monotonic,
         threads: int = 0,
+        open_vocab: bool = False,
     ) -> None:
         self.cfg, self.bcfg = cfg, bcfg
+        self.open_vocab = open_vocab  # YOLO-World with detector.open_vocab.classes (Step 10), at its own rate
+        self.interval_s = bcfg.open_vocab_interval_s if open_vocab else bcfg.scan_interval_s
         self.allowed, self.on_result = allowed, on_result
         self.threads = threads  # CPU threads of the scan's detector (0 = no limit); the fall lane keeps its own
         self._detect = detect
@@ -302,6 +305,15 @@ class ObjectScanner:
     def detect(self, image: np.ndarray) -> list[SeenObject]:
         if self._detect is not None:
             return self._detect(image)
+        if self._model is None and self.open_vocab:
+            from ultralytics import YOLOWorld
+
+            from hbu.perception.detector_tracker import _ensure_weights
+
+            ov = self.cfg.detector.open_vocab
+            self._model = YOLOWorld(_ensure_weights(ov.model, self.cfg.path(self.cfg.detector.weights_dir)))
+            self._model.set_classes(list(ov.live_classes))  # needs the CLIP text model (best-effort, N1)
+            self._classes = None
         if self._model is None:
             from ultralytics import YOLO
 
@@ -320,7 +332,7 @@ class ObjectScanner:
         r = self._model.predict(
             image,
             imgsz=self.bcfg.scan_imgsz,
-            conf=self.bcfg.scan_conf,
+            conf=self.bcfg.open_vocab_conf if self.open_vocab else self.bcfg.scan_conf,
             classes=self._classes,
             device=resolve_device(self.cfg.perception.device),
             verbose=False,
@@ -376,14 +388,15 @@ class ObjectScanner:
                 item, self._latest = self._latest, None
             if item is None:
                 continue
-            due = self.last_scan is None or self.clock() - self.last_scan >= self.bcfg.scan_interval_s
+            due = self.last_scan is None or self.clock() - self.last_scan >= self.interval_s
             if not due or not self.allowed():
                 continue
             try:
                 self.scan_once(*item)
                 self.error = None
             except Exception as exc:  # the scan is optional: it must never affect fall monitoring
-                self.error = f"object scan unavailable: {type(exc).__name__}"
+                what = "open-vocabulary scan (YOLO-World)" if self.open_vocab else "object scan"
+                self.error = f"{what} unavailable: {type(exc).__name__}"
                 log.exception("Behaviour object scan failed")
                 self._stop.wait(30.0)
 

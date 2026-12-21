@@ -3,6 +3,7 @@
     python scripts/live_merge_benchmark.py [--source data/samples/tea_normal.mp4] [--seconds 40]
     python scripts/live_merge_benchmark.py --source 0          # the webcam (must be free)
     python scripts/live_merge_benchmark.py --routine take_medicine_reminder --task imgsz=320 --name my_run
+    python scripts/live_merge_benchmark.py --profile balanced --routine= --name profile_balanced
 
 Phase 1: fall lane only (pose, fall logic, body actions). Phase 2: the same plus the task
 lane running "Make tea" (detector + tracker, hand landmarks, interactions, activity,
@@ -28,7 +29,7 @@ import psutil  # noqa: E402
 from hbu.alerts import MockPlayer, MockSink  # noqa: E402
 from hbu.config import load_config  # noqa: E402
 from hbu.live.monitor import LiveMonitor  # noqa: E402
-from hbu.safety.config import safety_config  # noqa: E402
+from hbu.safety.config import load_safety_config  # noqa: E402
 
 
 def phase(m: LiveMonitor, seconds: float, proc: psutil.Process, sample_s: float = 2.0) -> dict:
@@ -67,11 +68,13 @@ def main() -> None:
     ap.add_argument("--seconds", type=float, default=40.0)
     ap.add_argument("--routine", default="make_tea", help="\"\" = continuous live analysis without a routine")
     ap.add_argument("--name", default="live_merge", help="output file stem in outputs/eval (keeps earlier runs)")
+    ap.add_argument("--profile", choices=["low", "balanced", "high"], help="speed profile (default: configured)")
     ap.add_argument("--task", action="append", default=[], metavar="KEY=VALUE", help="a tasks setting, e.g. imgsz=320")
     args = ap.parse_args()
     cfg = load_config()
     tasks = {k: json.loads(v) for k, v in (a.split("=", 1) for a in args.task)}
-    scfg = safety_config(cfg).updated({"alarm": {"server_sound": False, "snapshot": False}, "tasks": tasks})
+    quiet = {"alarm": {"server_sound": False, "snapshot": False}, "tasks": tasks}
+    scfg = load_safety_config(cfg.path(cfg.safety_file), args.profile).updated(quiet)
     m = LiveMonitor(cfg, scfg, player=MockPlayer(), sinks=[MockSink()], speak=lambda _: None)
     proc = psutil.Process()
     if args.source.isdigit():
@@ -92,7 +95,7 @@ def main() -> None:
     m.close()
     result = {"source": str(args.source), "routine": args.routine, "cpu_cores": psutil.cpu_count(),
               "task_settings": scfg.tasks.model_dump(exclude={"vlm_backends", "speak", "max_messages"}),
-              "fall_only": solo, "fall_plus_tasks": merged,
+              "profile": scfg.performance.model_dump(), "fall_only": solo, "fall_plus_tasks": merged,
               "note": "video files are read at real-time pace; a webcam drops old frames (load shedding)"}  # fmt: skip
     out = Path(cfg.path("outputs/eval"))
     out.mkdir(parents=True, exist_ok=True)
