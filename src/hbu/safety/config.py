@@ -129,8 +129,14 @@ class TasksCfg(_S):
     or a routine (Make tea, Brush teeth, Take medicine; dormant in the app, Q3)."""
 
     enabled: bool = True
-    analysis: bool = True  # continuous live analysis (no routine) while a real webcam is monitored
+    analysis: bool = False  # continuous live analysis (no routine) on a real webcam; off: on this PC it
+    # pushed the fall monitor below 4 fps in more than 10 % of the samples (docs/PROGRESS.md, Step 7b)
     analysis_fps: float = 3.0  # frame skipping: the analysis lane processes at most this many frames/s
+    analysis_imgsz: int = 320  # object-detector input size in the analysis (lighter than routines' imgsz)
+    analysis_detect_every: int = 3  # object detection on every n-th analysis frame (tracked in between)
+    analysis_threads: int = 2  # CPU threads the analysis detector may use (the fall lane keeps the others)
+    gate_window_s: float = 10.0  # hard gate: fall-lane rate measured over this many seconds (real time; 0 = off)
+    resume_fall_fps: float = 5.0  # the paused analysis resumes once the fall lane is at least this fast
     routines_in_app: bool = False  # Q3: routines (and the /task/* routes) are hidden in the app
     fps: float = 5.0  # nominal task-lane rate; the activity windows are scaled to it (stirring needs >= 5)
     routine_fps: dict[str, float] = Field(  # per-routine rate cap (overrides fps): less CPU for slow routines
@@ -148,7 +154,7 @@ class TasksCfg(_S):
 
     imgsz: int = 416  # object-detector input size in the live lane (smaller = faster on a CPU)
     vlm_backends: list[str] = Field(default_factory=lambda: ["mock"])  # offline unless changed on purpose
-    min_fall_fps: float = 4.0  # below this fall-lane rate the task lane backs off
+    min_fall_fps: float = 4.0  # below this fall-lane rate (over gate_window_s) the analysis pauses completely
     speak: bool = True
     max_messages: int = 20
 

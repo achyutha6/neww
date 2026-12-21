@@ -349,3 +349,12 @@ perception) because no real labelled clips exist yet.
 - Fixed: a stop while the analysis models were still loading could join an unstarted thread or leave an idle worker (stop counter in `TaskLane`).
 - Tests: 7 new (analysis on a SYNTHETIC tea session, behaviour objects, fall pause, webcam only, never raises, follows the monitor, stop during start), routine API test updated; ruff clean, fast 363, slow 3, Vitest 20. Accelerated demo (SYNTHETIC): CHECK_IN 10 s, ALARM 60 s, 1 alert.
 - Speed NOT yet confirmed >= 4 fps: with the installed HBU also watching the camera, fall alone 4.47 fps, with analysis 2.98 fps (tea video). A video file keeps video time, so the back-off (which uses the fall lane's own rate) cannot engage in this benchmark; on a webcam it does. Needs a measurement with the installed HBU stopped and on the webcam.
+
+## Client requirements, Step 7b: the live analysis must never slow the fall monitor: 2026-12-21
+- Hard gate (`task_lane._fall_gate`): the analysis pauses completely while the fall lane's rate over the last `tasks.gate_window_s` (10 s, real clock time, `LiveMonitor.fall_rate`) is below `min_fall_fps` (4) and resumes once it is >= `resume_fall_fps` (5). Live page: "Live analysis paused: keeping the fall monitor fast".
+- Thread limit `tasks.analysis_threads` (2): torch's limit is per thread, so it is set in the analysis thread and took effect for the detector (2 threads; the fall lane kept 4). The MediaPipe hand model has no thread setting: not limited.
+- Lighter analysis: `analysis_imgsz` 320 and detection on every `analysis_detect_every` (3rd) frame, tracked in between; `analysis_fps` back to 3 (2 did not help).
+- Webcam, installed HBU stopped, mains, about 2 min (60 samples of 2 s): fall lane median 4.4 fps, min 3.0, only 75 % of samples >= 4 (target 90 %) although the gate paused the analysis in 29 of 60 samples; CPU 58 %. DSHOW, brightness 113. No objects or hands detected (cause unclear).
+- Target NOT met on this laptop (i5-8350U, 4 cores, no GPU): `tasks.analysis` is now false by default (Live page and Help say so). Estimated minimum (not measured): a recent 6-core CPU or any CUDA GPU.
+- Video benchmark with the installed HBU running (functional check only): fall 8.2 fps alone, 5.1 with the analysis (min 4.5, 100 % >= 4). Benchmark now reports the 2 s minimum and the shares.
+- Tests: 6 new (gate 4/5 hysteresis, real-time fall rate, threaded lane never runs while slow, lighter analysis, thread limit per thread, off by default). Accelerated demo (SYNTHETIC): CHECK_IN 13.4 s, ALARM 63.4 s, 1 alert.

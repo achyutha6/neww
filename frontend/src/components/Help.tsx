@@ -35,12 +35,13 @@ export function Help() {
         </Card>
         <Card label="Live analysis" icon="activity">
           <p style={{ marginTop: 0 }}>
-            While the camera is monitoring, HBU also describes what it sees: the objects in view, what the hands hold, and
+            When switched on (it is off by default, to keep the fall monitor fast), HBU also describes what it sees: the objects in view, what the hands hold, and
             the activity (for example pouring, stirring, drinking). Nothing has to be chosen first.
           </p>
           <p className="small muted" style={{ marginBottom: 0 }}>
             It needs the hands and the objects visible and good light. When it cannot tell, it says the activity is unclear.
-            A kettle or a pill bottle is not a standard detector object; see Limitations.
+            A kettle or a pill bottle is not a standard detector object; see Limitations. The fall monitor always comes
+            first: if it slows down, the analysis pauses until the fall monitor is fast again.
           </p>
         </Card>
       </div>

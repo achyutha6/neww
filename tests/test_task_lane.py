@@ -5,6 +5,7 @@ always has priority, and the brush-teeth simulation."""
 
 from __future__ import annotations
 
+import threading
 import time
 
 import numpy as np
@@ -13,7 +14,7 @@ import pytest
 from hbu.alerts import MockPlayer, MockSink
 from hbu.factory import build_pipeline
 from hbu.live.monitor import LiveMonitor
-from hbu.live.task_lane import SharedPosePerception, lane_config
+from hbu.live.task_lane import FALL_GATE_REASON, SharedPosePerception, lane_config, limit_threads
 from hbu.pose.estimator import MockPoseEstimator
 from hbu.safety.config import load_safety_config
 from hbu.schemas import BBox, FrameContext, PersonState
@@ -30,7 +31,9 @@ def scfg(cfg, tmp_path):
 
 
 def monitor(cfg, scfg, **over):
-    s = scfg.updated(over) if over else scfg
+    """The analysis switched on (it is off by default); tests run on made-up timestamps, so the
+    real-time fall-rate gate is off unless a test turns it on."""
+    s = scfg.updated({"tasks": {"gate_window_s": 0, "analysis": True}}).updated(over)
     return LiveMonitor(
         cfg, s, estimator=MockPoseEstimator([]), player=MockPlayer(), sinks=[MockSink()], speak=lambda _: None
     )
@@ -191,9 +194,116 @@ def test_stopping_while_the_analysis_is_still_starting(cfg, scfg):
     m.close()
 
 
+def test_analysis_is_off_by_default(cfg, scfg):
+    """Off by default: on the test laptop it kept the fall monitor >= 4 fps in only 75 % of the samples."""
+    assert not scfg.tasks.analysis
+    m = LiveMonitor(cfg, scfg, estimator=MockPoseEstimator([]), player=MockPlayer(), sinks=[MockSink()],
+                    speak=lambda _: None)  # fmt: skip
+    m.start_analysis(pipeline_factory=lambda c: build_pipeline(c, annotate=False), threaded=False)
+    assert m.task_lane is None or not m.task_lane.running
+    m.close()
+
+
 def test_analysis_settings(scfg):
     t = scfg.tasks
-    assert t.analysis and not t.routines_in_app and t.fps_for("") == t.analysis_fps and t.fps_for("make_tea") == t.fps
+    assert not t.routines_in_app and t.fps_for("") == t.analysis_fps and t.fps_for("make_tea") == t.fps
+
+
+def test_fall_gate_pauses_below_4_and_resumes_only_at_5(cfg, scfg):
+    """Hard gate: the analysis pauses while the fall lane's 10 s rate is below 4 fps and resumes at >= 5."""
+    m, _, _ = run_analysis(cfg, scfg)
+    lane = m.task_lane
+    lane.tcfg = lane.tcfg.model_copy(update={"gate_window_s": 10.0})
+    rate: dict[str, float | None] = {"v": None}
+    windows: list[float] = []
+    lane.fall_rate = lambda w: windows.append(w) or rate["v"]
+    lane.gate_open = False
+    try:
+        assert not lane._gate()  # too little history: stays paused until the fall lane shows it is fast
+        for v, open_ in ((6.0, True), (4.2, True), (3.9, False), (4.9, False), (5.0, True)):
+            rate["v"] = v
+            assert lane._gate() is open_, v
+            st = m.task_status()
+            assert st["paused"] is (not open_)
+            assert st["pause_reason"] == ("" if open_ else FALL_GATE_REASON)
+        assert set(windows) == {10.0}
+    finally:
+        m.close()
+
+
+def test_monitor_fall_rate_is_measured_over_real_time(cfg, scfg):
+    clock = {"t": 100.0}
+    m = LiveMonitor(cfg, scfg, estimator=MockPoseEstimator([]), player=MockPlayer(), sinks=[MockSink()],
+                    speak=lambda _: None, clock=lambda: clock["t"])  # fmt: skip
+
+    def run(fps: float, seconds: float) -> None:
+        for _ in range(int(fps * seconds)):
+            clock["t"] += 1.0 / fps
+            m.process(None, 0.0, [])  # the monitor time stays put: the gate uses real (clock) time
+
+    run(6, 5)
+    assert m.fall_rate(10) is None  # less than 10 s of history
+    run(6, 6)
+    assert m.fall_rate(10) == pytest.approx(6, abs=0.15)
+    run(2, 10)
+    assert m.fall_rate(10) == pytest.approx(2, abs=0.15)
+    clock["t"] += 10  # the fall lane stalled: no frames at all
+    assert m.fall_rate(10) == 0
+    m.close()
+
+
+def test_threaded_analysis_never_runs_while_the_fall_lane_is_slow(cfg, scfg):
+    m = monitor(cfg, scfg, tasks={"gate_window_s": 10, "analysis_threads": 0})
+    sc = generate_scenario("tea", "normal")
+    rate = {"v": 3.0}
+    m.start_analysis(pipeline_factory=lambda c: build_pipeline(c, scenario=sc, annotate=False))
+    lane = m.task_lane
+    lane.fall_rate = lambda w: rate["v"]
+    blank = np.zeros((sc.height, sc.width, 3), np.uint8)
+
+    def feed(seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            lane.submit(blank, time.monotonic(), [])
+            time.sleep(0.05)
+
+    try:
+        feed(1.0)
+        assert lane.frame_idx == 0 and m.task_status()["pause_reason"] == FALL_GATE_REASON
+        rate["v"] = 6.0
+        feed(1.5)
+        assert lane.frame_idx > 0 and not m.task_status()["paused"]
+    finally:
+        m.close()
+
+
+def test_analysis_runs_lighter_than_a_routine(cfg, scfg):
+    m = monitor(cfg, scfg)
+    seen = {}
+
+    def capture(c):
+        seen["imgsz"], seen["stride"] = c.perception.imgsz, c.perception.detect_stride
+        return build_pipeline(c, scenario=generate_scenario("tea", "normal"), annotate=False)
+
+    lane = m._lane(capture)
+    lane.build("")
+    assert seen == {"imgsz": scfg.tasks.analysis_imgsz, "stride": scfg.tasks.analysis_detect_every}
+    assert seen == {"imgsz": 320, "stride": 3}
+    lane.build("make_tea")
+    assert seen == {"imgsz": scfg.tasks.imgsz, "stride": scfg.tasks.detect_stride}
+    m.close()
+
+
+def test_thread_limit_applies_to_the_analysis_thread_only():
+    torch = pytest.importorskip("torch")
+    before = torch.get_num_threads()
+    out: dict = {}
+    th = threading.Thread(target=lambda: out.update(limit_threads(1)))
+    th.start()
+    th.join()
+    assert out["detector"] == 1 and "not limited" in out["hands"]  # MediaPipe has no thread setting
+    assert torch.get_num_threads() == before  # the fall lane's thread keeps its own threads
+    assert limit_threads(0)["detector"] is None  # 0 = no limit
 
 
 # ---------------------------------------------------------------------- routines on the live lane

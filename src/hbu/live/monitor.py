@@ -164,6 +164,7 @@ class LiveMonitor:
         self.frames = 0
         self.proc_times: deque[float] = deque(maxlen=30)
         self.frame_times: deque[float] = deque(maxlen=30)
+        self.fall_wall: deque[float] = deque(maxlen=1000)  # real (clock) time of each processed frame
 
     def reload_settings(self) -> None:
         """Re-read configs/safety(.local).yaml and .env (after the setup wizard saved them)."""
@@ -263,6 +264,17 @@ class LiveMonitor:
         span = (self.frame_times[-1] - self.frame_times[0]) if len(self.frame_times) > 1 else 0.0
         return (len(self.frame_times) - 1) / span if span > 0 else 0.0
 
+    def fall_rate(self, window_s: float) -> float | None:
+        """Fall-lane frames per second over the last ``window_s`` of real time (clock), also for
+        video files; None while the monitor has run for less than the window."""
+        w = self.fall_wall
+        if not w:
+            return None
+        now = self.clock()
+        if now - w[0] < window_s and len(w) < (w.maxlen or 0):
+            return None
+        return sum(1 for x in w if x > now - window_s) / window_s
+
     def _speak_task(self, text: str) -> None:
         """Task guidance voice: its own speech queue (never queued before a fall message), played
         only if still no fall episode is active when the audio is ready."""
@@ -295,6 +307,7 @@ class LiveMonitor:
                 pipeline_factory,
                 self.clock,
                 on_objects=self._lane_objects,
+                fall_rate=self.fall_rate,
             )
         return self.task_lane
 
@@ -385,6 +398,7 @@ class LiveMonitor:
             self.persons = persons
             self.frames += 1
             self.frame_times.append(t)
+            self.fall_wall.append(self.clock())
             if image is not None:
                 self._image = image  # kept in memory only, never written
                 self._quality(image, t)

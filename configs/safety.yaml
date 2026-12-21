@@ -133,9 +133,17 @@ actions:
 # the fall alarm always has priority (it is never delayed, replaced or muted).
 tasks:
   enabled: true
-  analysis: true                  # continuous live analysis without a routine (C1, Q12): objects, hands,
-                                  #   interactions, activities, descriptions; real webcam only
+  analysis: false                 # continuous live analysis without a routine (C1, Q12): objects, hands,
+                                  #   interactions, activities, descriptions; real webcam only. OFF by default:
+                                  #   on the i5-8350U test laptop the fall monitor stayed >= 4 fps in only 75 %
+                                  #   of the samples with it on (target 90 %); see docs/PROGRESS.md, Step 7b
   analysis_fps: 3                 # frame skipping: analyse at most this many frames/s (fall lane has priority)
+  analysis_imgsz: 320             # detector input size in the analysis (smaller = lighter; routines use imgsz)
+  analysis_detect_every: 3        # object detection on every 3rd analysis frame, tracked in between
+  analysis_threads: 2             # CPU threads for the analysis detector (per thread: the fall lane keeps its
+                                  #   own); MediaPipe's hand model has no thread setting
+  gate_window_s: 10               # hard gate: the analysis pauses completely while the fall lane's rate over
+  resume_fall_fps: 5              #   the last 10 s is below min_fall_fps; it resumes once that rate is >= 5
   routines_in_app: false          # Q3: routines hidden in the app (code and tests stay, dormant)
   fps: 5                          # nominal task-lane rate (activity windows are scaled to it); stirring at
                                   # 1-2 strokes/s needs >= 5 frames/s (SYNTHETIC check: docs/EVALUATION.md J)
@@ -150,7 +158,7 @@ tasks:
                                   #   then dropped below the nominal rate, which costs accuracy (L). 1.0 = off
   imgsz: 416                      # object-detector input size in the live lane
   vlm_backends: [mock]            # the optional VLM check: offline mock (add anthropic + a key on purpose only)
-  min_fall_fps: 4                 # if the fall lane drops below this, the task lane backs off
+  min_fall_fps: 4                 # fall-lane rate below this (over gate_window_s): the analysis pauses
   speak: true                     # spoken task guidance (never during a fall check-in or alarm)
   max_messages: 20
 

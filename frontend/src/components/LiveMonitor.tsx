@@ -40,7 +40,8 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
   const task = s?.task ?? {}; // the live analysis lane (no routine, C1)
   const urgent = needsOk(s); // buzzer, check-in, warning or alarm: large I AM OK; otherwise a compact panel
   let caption: string | null = task.running ? task.description || null : null;
-  if (task.paused) caption = "The live analysis is paused while the fall check is running.";
+  if (task.paused) caption = task.pause_reason || "Live analysis paused.";
+  // e.g. "Live analysis paused: keeping the fall monitor fast" (the fall lane always comes first)
 
   return (
     <>
@@ -134,7 +135,7 @@ function AnalysisCard({ task }: { task: Json }) {
   return (
     <Card label="Live analysis" icon="eye" right={right}>
       {!task.running ? (
-        <p className="small muted" style={{ margin: 0 }}>Starts by itself while the webcam is monitored.</p>
+        <p className="small muted" style={{ margin: 0 }}>Off: on this computer it would slow the fall monitor. It can be switched on in configs/safety.yaml (tasks.analysis).</p>
       ) : (
         <>
           <div className="metrics">

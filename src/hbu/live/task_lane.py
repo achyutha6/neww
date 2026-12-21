@@ -12,9 +12,11 @@ hand landmarks, hand-object interactions, activity recognition, the task state m
 the optional VLM check (offline mock by default) and the feedback manager.
 
 Priority: the fall alarm always wins. The lane pauses completely while any fall episode,
-the siren or a test alarm is active, backs off when the fall lane slows below
-``min_fall_fps``, and its voice is played only while no fall episode is active, through a
-separate speech queue, so it can never delay, replace or mute a fall warning.
+the siren or a test alarm is active, and while the fall lane's rate over the last
+``gate_window_s`` (real time) is below ``min_fall_fps``; it resumes once that rate is at least
+``resume_fall_fps``. Its detector runs on at most ``analysis_threads`` CPU threads (a per-thread
+torch limit, so the fall lane keeps its own threads), and its voice is played only while no fall
+episode is active, through a separate speech queue, so it can never delay, replace or mute a fall warning.
 
 Timing: the task pipeline counts frames, so the lane runs at a fixed nominal rate
 (``tasks.fps``, default 5; capped per routine by ``tasks.routine_fps``, e.g. 2 for brushing and
@@ -42,6 +44,8 @@ from hbu.schemas import FrameContext, PersonState
 
 log = logging.getLogger(__name__)
 
+FALL_GATE_REASON = "Live analysis paused: keeping the fall monitor fast"
+FALL_CHECK_REASON = "Live analysis paused while the fall check is running"
 SPOKEN = ("safety", "correction", "guidance")  # descriptive captions are shown, not spoken
 BASE_FPS = 15.0  # rate the activity windows and the classifier were designed for
 
@@ -103,6 +107,24 @@ def lane_config(
     )
 
 
+def limit_threads(n: int) -> dict[str, Any]:
+    """Caps the CPU threads of the models run by the calling thread, and reports what took effect.
+
+    torch's limit applies to the calling thread only (OpenMP and MKL keep it per thread), so the
+    fall lane's pose model keeps its own threads. MediaPipe's hand landmarker has no thread setting.
+    """
+    out: dict[str, Any] = {"detector": None, "hands": "not limited (MediaPipe has no thread setting)"}
+    if n <= 0:
+        return out
+    try:
+        import torch
+    except ImportError:
+        return out
+    torch.set_num_threads(n)
+    out["detector"] = torch.get_num_threads()
+    return out
+
+
 class SharedPosePerception(PerceptionStage):
     """Wraps the task pipeline's perception and attaches the fall lane's body keypoints to the
     persons it found (by box overlap), so the pose model runs once for both lanes."""
@@ -146,6 +168,7 @@ class TaskLane:
         pipeline_factory: Callable[[Config], Pipeline] | None = None,
         clock: Callable[[], float] = time.monotonic,
         on_objects: Callable[[float, list[tuple[str, float, Any]]], None] | None = None,
+        fall_rate: Callable[[float], float | None] | None = None,
     ) -> None:
         self.cfg, self.tcfg = cfg, tcfg
         self.quiet = quiet  # True when no fall episode / siren / test alarm is active
@@ -154,6 +177,8 @@ class TaskLane:
         self.pipeline_factory = pipeline_factory
         self.clock = clock
         self.on_objects = on_objects  # (t, [(detector label, confidence, box)]) after each lane frame
+        self.fall_rate = fall_rate  # fall-lane frames/s over the last N s of real time; None = too little history
+        self.threads: dict[str, Any] = {}
         self.routine: str | None = None
         self.pipe: Pipeline | None = None
         self.pose_persons: list[PersonState] = []
@@ -172,6 +197,7 @@ class TaskLane:
         self.paused = False
         self.pause_reason = ""
         self.backoff = 1  # process every n-th submitted frame when the fall lane is slow
+        self.gate_open = self.fall_rate is None  # closed until the fall lane has shown it is fast enough
         self._submitted = 0
         self.proc_times: deque[float] = deque(maxlen=20)
         self.ts: deque[float] = deque(maxlen=20)
@@ -181,13 +207,14 @@ class TaskLane:
     # ------------------------------------------------------------------ control
     def build(self, routine: str) -> Pipeline:
         t = self.tcfg
+        analysis = not routine  # the continuous analysis runs lighter than a routine
         lcfg = lane_config(
             self.cfg,
             routine,
             t.fps_for(routine),
-            t.imgsz,
+            t.analysis_imgsz if analysis else t.imgsz,
             t.vlm_backends,
-            t.detect_stride,
+            max(1, t.analysis_detect_every) if analysis else t.detect_stride,
             t.detect_interval_s,
             t.hands_interval_s,
         )
@@ -265,10 +292,27 @@ class TaskLane:
             self._latest = (image, t)
             self._cond.notify()
 
+    def _fall_gate(self) -> bool:
+        """Hard gate: closes while the fall lane's rate over ``gate_window_s`` is below
+        ``min_fall_fps``, opens again once it is at least ``resume_fall_fps``."""
+        if self.fall_rate is None or self.tcfg.gate_window_s <= 0:  # 0 = gate off
+            return True
+        rate = self.fall_rate(self.tcfg.gate_window_s)
+        if rate is not None:
+            if self.gate_open and rate < self.tcfg.min_fall_fps:
+                self.gate_open = False
+                log.info("Live analysis paused: fall lane at %.1f fps", rate)
+            elif not self.gate_open and rate >= self.tcfg.resume_fall_fps:
+                self.gate_open = True
+        return self.gate_open
+
     def _gate(self) -> bool:
         """True if the lane may process now (fall priority and load shedding)."""
         if not self.quiet():
-            self.paused, self.pause_reason = True, "paused: fall check in progress"
+            self.paused, self.pause_reason = True, FALL_CHECK_REASON
+            return False
+        if not self._fall_gate():
+            self.paused, self.pause_reason = True, FALL_GATE_REASON
             return False
         self.paused, self.pause_reason = False, ""
         if self.fall_fps is not None:
@@ -314,6 +358,7 @@ class TaskLane:
         return gap
 
     def _loop(self) -> None:
+        self.threads = limit_threads(self.tcfg.analysis_threads)  # this thread only: the fall lane keeps its own
         last = -1e9
         while not self._stop.is_set():
             with self._cond:
@@ -323,7 +368,7 @@ class TaskLane:
             if item is None:
                 continue
             now = self.clock()
-            if now - last < self.min_gap() or not self._gate():
+            if not self._gate() or now - last < self.min_gap():
                 continue  # newest frame dropped: load shedding / fall priority
             last = now
             try:
@@ -391,6 +436,7 @@ class TaskLane:
                 "slow_warning": slow,
                 "process_ms": round(1000 * sum(self.proc_times) / len(self.proc_times)) if self.proc_times else None,
                 "backoff": self.backoff,
+                "threads": self.threads,
                 "nominal_fps": self.fps,
                 "max_fps": round(1.0 / self.min_gap(), 1),  # after the CPU cap
                 "frames": self.frame_idx,
