@@ -51,6 +51,7 @@ live:
   frame_height: 480
   # pose_imgsz: set by performance.profile (uncomment to override)
   max_process_fps: 10             # never process faster than this (saves CPU)
+  keypoint_smoothing: 0.5         # steadier skeleton and body actions (1 = off); fall logic uses raw points
   reconnect_min_s: 1.0            # camera lost -> reconnect with backoff ...
   reconnect_max_s: 10.0           # ... up to this
   stale_frame_s: 3.0              # no new frame this long -> "camera not delivering frames"

@@ -56,6 +56,8 @@ def draw_live(
         action = (info.get("activity") or info.get("action") or "").replace("_", " ") or None
         label = f"#{p.track_id} {state}" + (f" | {action}" if action else "")
         _text(out, label, (x1, max(14, y1 - 4)), 0.45, (255, 255, 255), 1, bg=colour)
+        if info.get("visibility"):  # Step 11: a partly visible body is stated, not guessed
+            _text(out, info["visibility"], (x1, max(54, y1 + 36)), 0.42, (255, 255, 255), 1, bg=GREY)
         hand_object = status.get("hand_object")
         if hand_object and p is persons[0]:  # the task lane reports the main hand-object action
             _text(out, hand_object, (x1, max(34, y1 + 16)), 0.45, (255, 255, 255), 1, bg=HAND_OBJECT)

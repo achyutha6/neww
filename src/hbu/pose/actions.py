@@ -21,9 +21,20 @@ from typing import Any
 import numpy as np
 
 from hbu.pose.features import FeatureSettings, PoseFeatures, PoseFeatureTracker
-from hbu.pose.keypoints import L_HIP, L_KNEE, L_SHOULDER, L_WRIST, R_HIP, R_KNEE, R_SHOULDER, R_WRIST
+from hbu.pose.keypoints import (
+    L_HIP,
+    L_KNEE,
+    L_SHOULDER,
+    L_WRIST,
+    R_HIP,
+    R_KNEE,
+    R_SHOULDER,
+    R_WRIST,
+    missing_parts,
+)
 from hbu.schemas import ActivityEvent, PersonState
 
+LEG_ACTIONS = ("standing", "sitting", "walking")  # need the hips and knees in view
 BODY_ACTIONS = ["standing", "sitting", "walking", "lying_down", "waving", "bending", "falling"]
 FEATURES = [
     "torso_deg", "centre_drop", "window_drop", "drop_speed", "motion", "horizontal_speed",
@@ -234,6 +245,8 @@ class BodyActionRecognizer:
             if r is None:
                 continue
             label, conf, source = self.classify(r[1])
+            if label in LEG_ACTIONS and {"hips", "legs"} & set(missing_parts(p.pose, self.s.min_conf)):
+                label, conf, source = "unclear", 0.0, "visibility"  # legs not visible: stated, not guessed
             st.votes.append((t, label))
             while st.votes and t - st.votes[0][0] > self.s.smooth_s:
                 st.votes.popleft()

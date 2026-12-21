@@ -375,3 +375,8 @@ perception) because no real labelled clips exist yet.
 ## Client requirements, Step 10: YOLO-World, optional (addition A): 2026-12-21
 - `behaviour.open_vocab_scan` (off): a second live scan with YOLO-World for `detector.open_vocab.live_classes` (keys, wallet, cutting board, pan, pot, vegetables) every `open_vocab_interval_s` (6 s), same fall gate and thread limit; its boxes join the live view; a load failure shows on the Live page, the fall lane is unaffected. Offline videos: `detector.open_vocab.enabled` as before (its class list now also has these objects).
 - NOT verified with the real model: the CLIP package and YOLO-World weights are not installed (internet needed once); keys and wallet are best-effort (N1). Tests: tests/test_open_vocab.py (4, with fakes).
+
+## Client requirements, Step 11: better posture (requirement 3): 2026-12-21
+- Pose model size from the speed profile (Step 9). Key-point smoothing (`live.keypoint_smoothing` 0.5, `KeypointSmoother`): the drawn skeleton and the body actions use smoothed points; a jump of more than 0.3 body heights is taken as is; the fall logic and the arm gestures keep the raw points (SYNTHETIC fall_still: same states at the same times with smoothing on and off).
+- Partly visible bodies are stated: status `visibility` ("partly visible: hips and legs not visible") on the live view and the Live page; standing, sitting and walking become "unclear" when the hips or knees are not in view (no guessed "standing").
+- Tests: tests/test_posture.py (4). ruff clean, fast 391, slow 4, Vitest 20; fall/alarm 53 pass; accelerated demo (SYNTHETIC): CHECK_IN 13.4 s, ALARM 63.4 s, 1 alert. Fall-lane cost of the smoothing: a few array operations per person (not measured separately).

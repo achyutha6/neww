@@ -48,6 +48,7 @@ from hbu.live.camera import (
 from hbu.live.draw import draw_live
 from hbu.pose.actions import ActionSettings, BodyActionClassifier, BodyActionRecognizer
 from hbu.pose.estimator import PoseEstimator
+from hbu.pose.keypoints import KeypointSmoother, missing_parts, visibility_text
 from hbu.records import Records
 from hbu.safety.config import SafetyCfg, safety_config
 from hbu.safety.fall_monitor import FallEvent, FallMonitor, FallState
@@ -159,7 +160,10 @@ class LiveMonitor:
         if self.behaviour is not None:
             self.behaviour.close()
         self.behaviour = self._behaviour()
-        self.persons: list[PersonState] = []
+        self.persons: list[PersonState] = []  # raw key points (the fall logic and the gestures use these)
+        self.shown_persons: list[PersonState] = []  # smoothed key points: skeleton drawing and body actions
+        self.visibility: dict[int, str] = {}  # e.g. "partly visible: legs not visible" (Step 11)
+        self.smoother = KeypointSmoother(self.scfg.live.keypoint_smoothing, min_conf=self.scfg.fall.min_keypoint_conf)
         self.annotated: np.ndarray | None = None
         self._image: np.ndarray | None = None
         self._jpeg: bytes | None = None
@@ -443,8 +447,11 @@ class LiveMonitor:
                 self._quality(image, t)
             events = self.fall.update(persons, now=t)
             events += self._gestures(persons, t)
+            self.shown_persons = self.smoother.smooth(persons)
+            mc = self.scfg.fall.min_keypoint_conf
+            self.visibility = {p.track_id: visibility_text(missing_parts(p.pose, mc)) for p in persons}
             if self.actions is not None:
-                self.person_actions = self.actions.update(persons, t, self.frames)
+                self.person_actions = self.actions.update(self.shown_persons, t, self.frames)
             self._handle(events, t)
             self.proc_times.append(time.perf_counter() - started)
         # after the fall logic and outside its lock: the advisory layers can never delay it
@@ -525,7 +532,7 @@ class LiveMonitor:
 
     def _annotate(self, image: np.ndarray) -> None:
         self.annotated = draw_live(
-            image, self.persons, self.status(brief=True), self.live_boxes(), self.cfg.overlay.max_object_labels
+            image, self.shown_persons, self.status(brief=True), self.live_boxes(), self.cfg.overlay.max_object_labels
         )
         ok, buf = cv2.imencode(".jpg", self.annotated, [cv2.IMWRITE_JPEG_QUALITY, self.scfg.live.jpeg_quality])
         if ok:
@@ -569,6 +576,7 @@ class LiveMonitor:
                 {
                     **p,
                     "action": self.person_actions.get(p["person_id"]),
+                    "visibility": self.visibility.get(p["person_id"], ""),
                     "activity": activity if p["person_id"] == main_id else None,
                 }
                 for p in persons

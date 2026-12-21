@@ -90,3 +90,57 @@ def keypoint_bbox(kps: np.ndarray, min_conf: float = 0.3) -> BBox | None:
     if len(vis) == 0:
         return None
     return BBox(float(vis[:, 0].min()), float(vis[:, 1].min()), float(vis[:, 0].max()), float(vis[:, 1].max()))
+
+
+# ---------------------------------------------------------------------- Step 11: posture quality
+BODY_PARTS = {"head": (0, 1, 2, 3, 4), "arms": (7, 8, 9, 10), "hips": (L_HIP, R_HIP), "legs": (L_KNEE, R_KNEE)}
+
+
+def missing_parts(kps: np.ndarray | None, min_conf: float = 0.3) -> list[str]:
+    """Body parts with no visible key point (stated, not guessed)."""
+    if kps is None:
+        return list(BODY_PARTS)
+    k = np.asarray(kps)
+    return [name for name, idx in BODY_PARTS.items() if not any(k[i, 2] >= min_conf for i in idx)]
+
+
+def visibility_text(missing: list[str]) -> str:
+    """'' for a fully visible body, else e.g. 'partly visible: legs not visible'."""
+    if not missing:
+        return ""
+    if len(missing) == len(BODY_PARTS):
+        return "not visible"
+    return "partly visible: " + " and ".join(missing) + " not visible"
+
+
+class KeypointSmoother:
+    """Exponential smoothing of each person's key points (``alpha`` = weight of the new frame; 1 = off).
+    Used for the skeleton drawing and the body actions only; the fall logic keeps the raw key points.
+    A point that jumps more than ``reset_jump`` body heights, or was not visible before, is taken as is,
+    so fast movements (a fall) are never smoothed away."""
+
+    def __init__(self, alpha: float = 0.5, reset_jump: float = 0.3, min_conf: float = 0.3) -> None:
+        self.alpha, self.reset_jump, self.min_conf = alpha, reset_jump, min_conf
+        self.prev: dict[int, np.ndarray] = {}
+
+    def smooth(self, persons: list) -> list:
+        from dataclasses import replace
+
+        out, seen = [], set()
+        for p in persons:
+            if p.pose is None or self.alpha >= 1.0:
+                out.append(p)
+                continue
+            seen.add(p.track_id)
+            new = np.asarray(p.pose, float).copy()
+            old = self.prev.get(p.track_id)
+            if old is not None:
+                size = max(p.bbox.height, 1.0)
+                ok = (new[:, 2] >= self.min_conf) & (old[:, 2] >= self.min_conf)
+                ok &= np.linalg.norm(new[:, :2] - old[:, :2], axis=1) <= self.reset_jump * size
+                new[ok, :2] = self.alpha * new[ok, :2] + (1 - self.alpha) * old[ok, :2]
+            self.prev[p.track_id] = new
+            out.append(replace(p, pose=new))
+        for tid in [t for t in self.prev if t not in seen]:
+            del self.prev[tid]
+        return out

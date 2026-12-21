@@ -71,6 +71,8 @@ class LiveCfg(_S):
     frame_width: int = 640
     frame_height: int = 480
     pose_imgsz: int = 416
+    keypoint_smoothing: float = 0.5  # Step 11: weight of the new frame for the drawn skeleton and body actions
+    # (1 = off); the fall logic always uses the raw key points
     max_process_fps: float = 10.0
     reconnect_min_s: float = 1.0
     reconnect_max_s: float = 10.0
