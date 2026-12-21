@@ -1,4 +1,9 @@
-"""Task assistant on the live monitor's frames: Make tea, Brush teeth, Take medicine.
+"""Live analysis on the monitor's frames: continuously without a routine (C1, Q12), or a routine
+(Make tea, Brush teeth, Take medicine; dormant in the app since Q3).
+
+Analysis mode (``routine == ""``) runs the same pipeline without the task state machine:
+objects, hands, interactions, activities and descriptions, at ``tasks.analysis_fps``. The objects
+it sees are also handed to the behaviour layer (phone, computer, book contexts).
 
 The fall monitor owns the camera. After it has processed a frame (pose, fall logic, body
 actions) it hands the frame to this lane, which keeps only the newest one and runs the
@@ -140,6 +145,7 @@ class TaskLane:
         fall_fps: Callable[[], float] | None = None,
         pipeline_factory: Callable[[Config], Pipeline] | None = None,
         clock: Callable[[], float] = time.monotonic,
+        on_objects: Callable[[float, list[tuple[str, float, Any]]], None] | None = None,
     ) -> None:
         self.cfg, self.tcfg = cfg, tcfg
         self.quiet = quiet  # True when no fall episode / siren / test alarm is active
@@ -147,6 +153,7 @@ class TaskLane:
         self.fall_fps = fall_fps
         self.pipeline_factory = pipeline_factory
         self.clock = clock
+        self.on_objects = on_objects  # (t, [(detector label, confidence, box)]) after each lane frame
         self.routine: str | None = None
         self.pipe: Pipeline | None = None
         self.pose_persons: list[PersonState] = []
@@ -155,6 +162,7 @@ class TaskLane:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.RLock()
+        self._generation = 0
         self._reset_state()
 
     def _reset_state(self) -> None:
@@ -192,28 +200,35 @@ class TaskLane:
         return Pipeline(lcfg, build_stages(lcfg, perception=perception), annotator=None)
 
     def start(self, routine: str, threaded: bool = True) -> dict[str, Any]:
+        """``routine`` = a routine id, or ``""`` for continuous analysis without a routine."""
         titles = routine_titles(self.cfg)
-        if routine not in titles:
+        if routine and routine not in titles:
             raise ValueError(f"Unknown routine {routine!r}; choose from {sorted(titles)}")
         self.stop()
+        generation = self._generation
+        self._stop.clear()  # before loading: a stop() from now on is never undone
         with self._lock:
             self._reset_state()
             self.routine = routine
-            self.pipe = self.build(routine)
+            self.pipe = self.build(routine)  # loads the models (seconds)
             self.pipe.start(0, None)  # a camera (int source): real perception
             self.started_t = None
-        self._stop.clear()
-        if threaded:
-            self._thread = threading.Thread(target=self._loop, name="task-lane", daemon=True)
-            self._thread.start()
-        log.info("Task lane started: %s", routine)
+            if self._generation != generation:  # stop() was called while the models were loading
+                self.pipe.close()
+                self.pipe, self.routine = None, None
+                return self.status()
+            if threaded:
+                self._thread = threading.Thread(target=self._loop, name="task-lane", daemon=True)
+                self._thread.start()
+        log.info("Live analysis lane started: %s", routine or "no routine (continuous analysis)")
         return self.status()
 
     def stop(self) -> None:
+        self._generation += 1  # a start() still loading its models sees this and gives up
         self._stop.set()
         with self._cond:
             self._cond.notify_all()
-        if self._thread is not None:
+        if self._thread is not None and self._thread.is_alive():  # a stop during start: not started yet
             self._thread.join(timeout=10)
         self._thread = None
         with self._lock:
@@ -233,6 +248,11 @@ class TaskLane:
     @property
     def running(self) -> bool:
         return self.routine is not None
+
+    @property
+    def analysing(self) -> bool:
+        """Continuous analysis without a routine (C1)."""
+        return self.routine == ""
 
     # ------------------------------------------------------------------ frames
     def submit(self, image: np.ndarray | None, t: float, pose_persons: list[PersonState]) -> None:
@@ -279,6 +299,9 @@ class TaskLane:
                     self.say(fb.text)
             if ctx.task is not None and ctx.task.finished and self.finished_t is None:
                 self.finished_t = t
+            if self.on_objects is not None:
+                seen = [(o.raw_label or o.label, o.conf, o.bbox) for o in ctx.objects if not o.ghost]
+                self.on_objects(t, [x for x in seen if x[0] != "person"])
             return ctx
 
     def min_gap(self) -> float:
@@ -332,15 +355,29 @@ class TaskLane:
         fps = (len(self.ts) - 1) / span if span > 0 else 0.0
         slow = None
         if span >= 10 and not self.paused and fps < 0.6 * self.fps:
+            what, late = ("The live analysis", "descriptions")
+            if not self.analysing:
+                what, late = ("The task assistant", "step messages")
             slow = (
-                f"The task assistant runs slower than planned ({fps:.1f} of {self.fps:g} frames/s): "
-                "step messages may come late. Close other programs."
+                f"{what} runs slower than planned ({fps:.1f} of {self.fps:g} frames/s): "
+                f"{late} may come late. Close other programs."
             )
         current = machine.current_step() if machine and not machine.status.finished else None
         task = machine.status.to_dict() if machine else None
+        objects: list[str] = []
+        if ctx is not None:  # names the detection supports (a guessed name only once confirmed)
+            for o in ctx.objects:
+                plain = o.confirmed_label is not None or not o.raw_label or o.raw_label == o.label
+                name = ((o.confirmed_label or o.label) if plain else o.raw_label or o.label).replace("_", " ")
+                if not o.ghost and name != "person" and name not in objects:
+                    objects.append(name)
         out.update(
             {
-                "title": machine.routine.title if machine else self.routine,
+                "mode": "analysis" if self.analysing else "routine",
+                "title": machine.routine.title if machine else ("Live analysis" if self.analysing else self.routine),
+                "objects": objects,
+                "persons": len(ctx.persons) if ctx is not None else 0,
+                "description": ctx.caption if ctx is not None else "",
                 "task": task,
                 "finished": bool(task and task.get("finished")),
                 "next_instruction": None if current is None else f"Next: {current.instruction}.",

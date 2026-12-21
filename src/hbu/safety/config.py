@@ -125,9 +125,13 @@ class ActionsCfg(_S):
 
 
 class TasksCfg(_S):
-    """Live task assistant (Make tea, Brush teeth, Take medicine) on the monitor's frames."""
+    """Live analysis lane on the monitor's frames: continuous analysis without a routine (C1, Q12),
+    or a routine (Make tea, Brush teeth, Take medicine; dormant in the app, Q3)."""
 
     enabled: bool = True
+    analysis: bool = True  # continuous live analysis (no routine) while a real webcam is monitored
+    analysis_fps: float = 3.0  # frame skipping: the analysis lane processes at most this many frames/s
+    routines_in_app: bool = False  # Q3: routines (and the /task/* routes) are hidden in the app
     fps: float = 5.0  # nominal task-lane rate; the activity windows are scaled to it (stirring needs >= 5)
     routine_fps: dict[str, float] = Field(  # per-routine rate cap (overrides fps): less CPU for slow routines
         default_factory=lambda: {"brush_teeth": 2.0, "take_medicine_reminder": 2.0}
@@ -138,7 +142,9 @@ class TasksCfg(_S):
     max_cpu_share: float = 1.0  # cap: the lane is busy at most this share of the time (1.0 = no cap)
 
     def fps_for(self, routine: str | None) -> float:
-        return float(self.routine_fps.get(routine or "", self.fps))
+        if not routine:
+            return float(self.analysis_fps)  # the analysis lane (no routine)
+        return float(self.routine_fps.get(routine, self.fps))
 
     imgsz: int = 416  # object-detector input size in the live lane (smaller = faster on a CPU)
     vlm_backends: list[str] = Field(default_factory=lambda: ["mock"])  # offline unless changed on purpose

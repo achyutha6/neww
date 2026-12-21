@@ -1,18 +1,15 @@
-// Help: how to cancel an alarm, the routines, and the bundled client guides.
+// Help: how to cancel an alarm, what the live analysis does, and the bundled client guides.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
 import { Markdown } from "../markdown";
-import type { Json } from "../status";
 import { Card } from "./ui";
 
 export function Help() {
-  const [routines, setRoutines] = useState<Record<string, Json>>({});
   const [guides, setGuides] = useState<string[]>([]);
   const [pick, setPick] = useState<string>("USER_GUIDE");
   const [doc, setDoc] = useState<string>("");
   useEffect(() => {
-    api.get("/task/routines").then(setRoutines, () => setRoutines({}));
     api.get("/guides").then((g: string[]) => { setGuides(g); if (!g.includes("USER_GUIDE") && g[0]) setPick(g[0]); }, () => setGuides([]));
   }, []);
   useEffect(() => {
@@ -30,21 +27,20 @@ export function Help() {
             <li>press <b>Space</b> on the live monitor.</li>
           </ul>
           <p className="small muted" style={{ marginBottom: 0 }}>
-            Standing up steadily for 3 seconds also ends a check-in. The fall alarm always has priority: during a check-in
-            or an alarm the routine assistant pauses and stays silent. HBU does not contact anyone outside the room:
-            someone must be able to hear the siren.
+            The buzzer starts as soon as a fall is detected. Standing up steadily for 3 seconds before the check-in ends it;
+            from the check-in on, only I AM OK stops it. The fall alarm always has priority: during a fall check the live
+            analysis pauses and stays silent. HBU does not contact anyone outside the room: someone must be able to hear
+            the buzzer.
           </p>
         </Card>
-        <Card label="Routines" icon="list">
-          {Object.entries(routines).map(([id, r]) => (
-            <div key={id} style={{ marginBottom: 10 }}>
-              <div style={{ fontWeight: 700 }}>{r.title}</div>
-              <div className="small muted">{(r.steps ?? []).map((s: Json) => s.title + (s.optional ? " (optional)" : "")).join(" → ")}</div>
-            </div>
-          ))}
+        <Card label="Live analysis" icon="activity">
+          <p style={{ marginTop: 0 }}>
+            While the camera is monitoring, HBU also describes what it sees: the objects in view, what the hands hold, and
+            the activity (for example pouring, stirring, drinking). Nothing has to be chosen first.
+          </p>
           <p className="small muted" style={{ marginBottom: 0 }}>
-            The routine assistant needs your hands and the objects visible and good light. A kettle or a pill bottle is not a
-            standard detector object; see Limitations.
+            It needs the hands and the objects visible and good light. When it cannot tell, it says the activity is unclear.
+            A kettle or a pill bottle is not a standard detector object; see Limitations.
           </p>
         </Card>
       </div>

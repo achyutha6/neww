@@ -1,11 +1,9 @@
-// Live monitor: camera, fall-monitor status and actions, current observation, routine, behaviour, events.
+// Live monitor: camera, fall-monitor status and actions, current observation, live analysis, behaviour, events.
 import { useEffect, useState } from "react";
 import { api, usePoll } from "../api";
 import { Icon } from "../icons";
-import { eventRows, issueText, needsOk, pretty, view, type Json } from "../status";
-import { Badge, Card, Checklist, Hero, Metric, Notice, Pill } from "./ui";
-
-const ORDER = ["make_tea", "brush_teeth", "take_medicine_reminder"];
+import { eventRows, needsOk, pretty, view, type Json } from "../status";
+import { Badge, Card, Hero, Metric, Notice, Pill } from "./ui";
 
 export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSetup: () => void }) {
   const { data: s, error } = usePoll("/live/status", 1000);
@@ -39,11 +37,10 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const task = s?.task ?? {};
+  const task = s?.task ?? {}; // the live analysis lane (no routine, C1)
   const urgent = needsOk(s); // buzzer, check-in, warning or alarm: large I AM OK; otherwise a compact panel
-  let caption: string | null = task.running ? task.next_instruction : null;
-  if (task.finished) caption = "Routine complete.";
-  if (task.paused) caption = "Routine guidance is paused while the fall check is running.";
+  let caption: string | null = task.running ? task.description || null : null;
+  if (task.paused) caption = "The live analysis is paused while the fall check is running.";
 
   return (
     <>
@@ -106,7 +103,7 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
             </button>
           )}
           {msg && <Notice kind="warn">{msg}</Notice>}
-          <RoutineCard task={task} onError={setMsg} />
+          <AnalysisCard task={task} />
           <BehaviourCard b={s?.behaviour} />
         </div>
       </div>
@@ -129,35 +126,28 @@ function ObservationRow({ s }: { s: Json | null }) {
   );
 }
 
-function RoutineCard({ task, onError }: { task: Json; onError: (m: string) => void }) {
-  const titles: Record<string, string> = task.routines ?? {};
-  const ids = [...ORDER.filter((r) => r in titles), ...Object.keys(titles).filter((r) => !ORDER.includes(r))];
-  const [pick, setPick] = useState<string | null>(null);
-  const chosen = pick ?? (task.running ? task.routine : ids[0]);
-  const run = (p: Promise<unknown>) => p.catch((e: Error) => onError(e.message));
+/** C1, Q12: continuous live analysis, no routine to choose. */
+function AnalysisCard({ task }: { task: Json }) {
+  const objects: string[] = task.objects ?? [];
+  const right = !task.running ? <Badge kind="neutral">Off</Badge>
+    : task.paused ? <Badge kind="warn" icon="pause">Paused</Badge> : <Badge kind="info" icon="activity">Running</Badge>;
   return (
-    <Card label="Routine assistant" icon="list" right={task.running ? <Badge kind="info" icon="activity">Running</Badge> : null}>
-      <div className="seg" role="group" aria-label="Routine">
-        {ids.map((id) => (
-          <button key={id} aria-pressed={chosen === id} onClick={() => setPick(id)}>{titles[id]}</button>
-        ))}
-      </div>
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn btn-primary" style={{ flex: 1 }} disabled={!chosen} onClick={() => run(api.post("/task/start", { routine: chosen }))}>
-          <Icon name="play" />Start routine
-        </button>
-        <button className="btn" style={{ flex: 1 }} disabled={!task.running} onClick={() => run(api.post("/task/stop"))}>
-          <Icon name="stop" />Stop
-        </button>
-      </div>
-      {task.running ? (
-        <>
-          <div style={{ marginTop: 14 }}><Checklist task={task.task} /></div>
-          {(task.issues ?? []).map((i: Json, n: number) => <Notice key={n} kind="warn">{issueText(i)}</Notice>)}
-          {task.slow_warning && <p className="small muted">{task.slow_warning}</p>}
-        </>
+    <Card label="Live analysis" icon="eye" right={right}>
+      {!task.running ? (
+        <p className="small muted" style={{ margin: 0 }}>Starts by itself while the webcam is monitored.</p>
       ) : (
-        <p className="small muted" style={{ marginBottom: 0 }}>No routine running. Choose one and press Start routine.</p>
+        <>
+          <div className="metrics">
+            <Metric label="Activity" value={task.activity ? pretty(task.activity) : "–"} />
+            <Metric label="Hands" value={task.hand_object ?? "–"} />
+            <Metric label="Analysis speed" value={task.fps ?? 0} unit="fps" />
+          </div>
+          <p className="small" style={{ margin: "10px 0 0" }}>
+            <b>Objects in view:</b> {objects.length ? objects.join(", ") : "none seen yet"}
+          </p>
+          {task.pause_reason && <p className="small muted" style={{ margin: "6px 0 0" }}>{task.pause_reason}</p>}
+          {task.slow_warning && <p className="small muted" style={{ margin: "6px 0 0" }}>{task.slow_warning}</p>}
+        </>
       )}
     </Card>
   );

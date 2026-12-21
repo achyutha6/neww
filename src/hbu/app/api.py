@@ -347,30 +347,34 @@ def add_live_routes(app: FastAPI, cfg: Config, live: Any = None, env_file: Path 
         return m.status()
 
     # ------------------------------------------------------------------ task assistant (same camera)
-    @app.get("/task/routines")
-    def task_routines() -> dict[str, Any]:
-        from hbu.assist.task_guidance import list_routines
+    # Q3: routines are dormant in the app; the routes exist only with tasks.routines_in_app (tests, tools).
+    # Continuous live analysis (no routine) starts with the webcam and is reported in /live/status.
+    if safety_config(cfg).tasks.routines_in_app:
 
-        out = {}
-        for rid, r in list_routines(cfg.path(cfg.assist.tasks_dir)).items():
-            steps = [{"id": s.id, "title": s.title, "optional": s.optional} for s in r.steps]
-            out[rid] = {"title": r.title, "steps": steps}
-        return out
+        @app.get("/task/routines")
+        def task_routines() -> dict[str, Any]:
+            from hbu.assist.task_guidance import list_routines
 
-    @app.post("/task/start")
-    def task_start(routine: str = Query(...)) -> dict[str, Any]:
-        try:
-            return monitor().start_task(routine)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from exc
+            out = {}
+            for rid, r in list_routines(cfg.path(cfg.assist.tasks_dir)).items():
+                steps = [{"id": s.id, "title": s.title, "optional": s.optional} for s in r.steps]
+                out[rid] = {"title": r.title, "steps": steps}
+            return out
 
-    @app.post("/task/stop")
-    def task_stop() -> dict[str, Any]:
-        return monitor().stop_task()
+        @app.post("/task/start")
+        def task_start(routine: str = Query(...)) -> dict[str, Any]:
+            try:
+                return monitor().start_task(routine)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
 
-    @app.get("/task/status")
-    def task_status() -> dict[str, Any]:
-        return monitor().task_status()
+        @app.post("/task/stop")
+        def task_stop() -> dict[str, Any]:
+            return monitor().stop_task()
+
+        @app.get("/task/status")
+        def task_status() -> dict[str, Any]:
+            return monitor().task_status()
 
     @app.get("/behaviour/status")
     def behaviour_status() -> dict[str, Any]:

@@ -62,6 +62,140 @@ def issue_types(st):
     return {i["type"] for i in st["issues"]}
 
 
+# ---------------------------------------------------------------------- continuous analysis (C1, Q12)
+def run_analysis(cfg, scfg, sample: str = "tea_normal", lane_fps: float = 3.0):
+    scen, variant = split_sample(sample)
+    sc = generate_scenario(scen, variant)
+    m = monitor(cfg, scfg, tasks={"analysis_fps": lane_fps})
+    m.start_analysis(pipeline_factory=lambda c: build_pipeline(c, scenario=sc, annotate=False), threaded=False)
+    seen: dict[str, set] = {"activity": set(), "objects": set(), "description": set(), "hand": set()}
+    t = 0.0
+    while t <= sc.frames[-1].timestamp:
+        m.task_lane.step(None, t, (sc.width, sc.height))
+        st = m.task_status()
+        seen["activity"].add(st["activity"])
+        seen["objects"].update(st["objects"])
+        seen["description"].add(st["description"])
+        seen["hand"].add(st["hand_object"])
+        t += 1.0 / lane_fps
+    return m, st, seen
+
+
+def test_analysis_lane_describes_a_session_without_a_routine(cfg, scfg):
+    m, st, seen = run_analysis(cfg, scfg)
+    try:
+        assert st["running"] and st["mode"] == "analysis" and st["title"] == "Live analysis"
+        assert st["task"] is None and st["next_instruction"] is None  # no routine, no steps
+        assert {"cup", "spoon"} <= seen["objects"] and "person" not in seen["objects"]
+        assert seen["activity"] & {"pouring", "stirring", "drinking"}  # SYNTHETIC tea session
+        assert any(d for d in seen["description"]) and any(h for h in seen["hand"])
+        assert m.task_lane.fps == 3.0  # tasks.analysis_fps (frame skipping)
+        labels = {o.label for o in m.behaviour.objects}  # the behaviour layer gets the lane's objects
+        assert labels and "person" not in labels
+    finally:
+        m.close()
+
+
+def test_analysis_lane_pauses_during_a_fall_check(cfg, scfg):
+    m, _, _ = run_analysis(cfg, scfg, lane_fps=2.0)
+    try:
+        assert m.task_lane._gate()
+        m.test_alarm(t=0.0)  # the buzzer sounds: fall priority
+        assert not m.task_lane._gate() and m.task_status()["paused"]
+        m.cancel("button", t=1.0)
+        assert m.task_lane._gate()
+    finally:
+        m.close()
+
+
+def test_analysis_starts_only_for_a_real_webcam_and_never_raises(cfg, scfg, monkeypatch):
+    from hbu.live.camera import CameraSource, FakeCamera
+
+    m = monitor(cfg, scfg)
+    calls: list[bool] = []
+    monkeypatch.setattr(m, "start_analysis", lambda **k: calls.append(k.get("for_camera")))
+    m.start(FakeCamera([], live=True))  # tests and fakes: no models loaded
+    m.stop()
+
+    class Cap:
+        def __init__(self, *a):
+            pass
+
+        def isOpened(self):  # noqa: N802
+            return True
+
+        def set(self, *a):
+            return True
+
+        def read(self):
+            return True, np.zeros((48, 64, 3), np.uint8)
+
+        def release(self):
+            pass
+
+    m.start(CameraSource(0, "dshow", warmup_frames=0, opener=lambda i, api: Cap(), windows=True))
+    deadline = time.monotonic() + 3
+    while not calls and time.monotonic() < deadline:
+        time.sleep(0.02)
+    m.stop()
+    assert calls == [True]
+    monkeypatch.undo()
+
+    def broken(c):
+        raise RuntimeError("no model")
+
+    m.start_analysis(pipeline_factory=broken, threaded=False)  # logged, recorded, not raised
+    assert any("live analysis could not start" in e["text"] for e in m.log)
+    m.close()
+
+
+def test_analysis_follows_the_monitor_and_returns_after_a_routine(cfg, scfg, monkeypatch):
+    sc = generate_scenario("tea", "normal")
+    factory = lambda c: build_pipeline(c, scenario=sc, annotate=False)  # noqa: E731
+    m = monitor(cfg, scfg)
+    m.start_analysis(pipeline_factory=factory, threaded=False)
+    assert m.task_lane.analysing
+    m.stop()
+    assert not m.task_lane.running  # stopping the monitor stops the analysis
+    m.start_task("make_tea", pipeline_factory=factory, threaded=False)
+    m._analysis_source, m._threads = True, [object()]  # as while a webcam is monitored
+    again: list[bool] = []
+    monkeypatch.setattr(m, "start_analysis", lambda **k: again.append(k.get("for_camera")))
+    m.stop_task()
+    assert again == [True]
+    m._threads = []
+    m.close()
+
+
+def test_stopping_while_the_analysis_is_still_starting(cfg, scfg):
+    """A monitor stopped right after the start: the lane must stop cleanly (no join of an unstarted
+    thread) and must not keep running afterwards."""
+    import threading
+
+    sc = generate_scenario("tea", "normal")
+
+    def slow(c):
+        time.sleep(0.5)  # models loading
+        return build_pipeline(c, scenario=sc, annotate=False)
+
+    m = monitor(cfg, scfg)
+    m._analysis_source = True
+    th = threading.Thread(target=lambda: m.start_analysis(pipeline_factory=slow, for_camera=True))
+    th.start()
+    time.sleep(0.1)
+    m.stop()  # while the factory is still loading
+    th.join(timeout=10)
+    assert not th.is_alive() and not (m.task_lane and m.task_lane.running)
+    time.sleep(0.3)
+    assert not any(t.name == "task-lane" and t.is_alive() for t in threading.enumerate())  # no idle worker left
+    m.close()
+
+
+def test_analysis_settings(scfg):
+    t = scfg.tasks
+    assert t.analysis and not t.routines_in_app and t.fps_for("") == t.analysis_fps and t.fps_for("make_tea") == t.fps
+
+
 # ---------------------------------------------------------------------- routines on the live lane
 @pytest.mark.parametrize("fps", [3.0, 5.0, 8.0])
 def test_make_tea_completes_at_any_lane_rate(cfg, scfg, fps):
@@ -272,13 +406,20 @@ def test_shared_pose_is_attached_by_box_overlap():
     assert ctx.persons[0].pose is pose and ctx.persons[1].pose is None
 
 
-def test_task_api(cfg, scfg, tmp_path):
+def test_task_api(cfg, scfg, tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
 
+    import hbu.app.api as api
     from hbu.app.api import create_app
 
     m = monitor(cfg, scfg)
-    with TestClient(create_app(cfg, live=m, env_file=tmp_path / "none.env")) as c:
+    with TestClient(create_app(cfg, live=m, env_file=tmp_path / "none.env")) as c:  # Q3: hidden by default
+        assert c.get("/task/routines").status_code == 404
+        assert c.post("/task/start", params={"routine": "make_tea"}).status_code == 404
+        assert c.get("/live/status").json()["task"]["running"] is False
+    real = api.safety_config
+    monkeypatch.setattr(api, "safety_config", lambda c: real(c).updated({"tasks": {"routines_in_app": True}}))
+    with TestClient(create_app(cfg, live=m, env_file=tmp_path / "none.env")) as c:  # the dormant routes, on purpose
         routines = c.get("/task/routines").json()
         assert routines["brush_teeth"]["title"] == "Brush teeth" and routines["make_tea"]["steps"]
         assert c.post("/task/start", params={"routine": "nope"}).status_code == 400

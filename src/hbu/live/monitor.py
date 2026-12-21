@@ -35,7 +35,7 @@ from hbu.alerts.incidents import AlertManager
 from hbu.alerts.siren import SoundPlayer, default_player, write_siren
 from hbu.config import Config
 from hbu.live.alarm import AlarmController
-from hbu.live.behaviour import BehaviourMonitor, ObjectScanner
+from hbu.live.behaviour import BehaviourMonitor, ObjectScanner, SeenObject
 from hbu.live.camera import (
     CameraSource,
     CaptureThread,
@@ -125,7 +125,8 @@ class LiveMonitor:
         self._stop = threading.Event()
         self._tts = None
         self._task_tts = None
-        self.task_lane = None  # created on the first start_task()
+        self.task_lane = None  # created on the first start_task() / start_analysis()
+        self._analysis_source = False  # True while a real webcam is monitored (continuous analysis runs)
         self.behaviour: BehaviourMonitor | None = None
         self._scanner: ObjectScanner | None = None
         self._slot = LatestFrame()
@@ -279,11 +280,9 @@ class LiveMonitor:
 
         self._task_tts.speak(text, stem, play)
 
-    def start_task(self, routine: str, pipeline_factory: Any = None, threaded: bool = True) -> dict[str, Any]:
+    def _lane(self, pipeline_factory: Any = None) -> Any:
         from hbu.live.task_lane import TaskLane
 
-        if not self.scfg.tasks.enabled:
-            raise ValueError("The task assistant is switched off in configs/safety.yaml (tasks.enabled)")
         if self.task_lane is None or pipeline_factory is not None:
             if self.task_lane is not None:
                 self.task_lane.stop()
@@ -295,16 +294,47 @@ class LiveMonitor:
                 self.fall_fps,
                 pipeline_factory,
                 self.clock,
+                on_objects=self._lane_objects,
             )
-        out = self.task_lane.start(routine, threaded=threaded)
-        self._record(self._now(), "task", f"routine started: {out.get('title', routine)}")
+        return self.task_lane
+
+    def _lane_objects(self, t: float, seen: list[tuple[str, float, Any]]) -> None:
+        """The analysis lane's detections feed the behaviour layer (its own scan is idle meanwhile)."""
+        if self.behaviour is not None:
+            self.behaviour.on_objects(t, [SeenObject(label.lower(), conf, box, t) for label, conf, box in seen])
+
+    def start_task(self, routine: str, pipeline_factory: Any = None, threaded: bool = True) -> dict[str, Any]:
+        """``routine`` = a routine id, or ``""`` for continuous analysis without a routine (C1)."""
+        if not self.scfg.tasks.enabled:
+            raise ValueError("The task assistant is switched off in configs/safety.yaml (tasks.enabled)")
+        out = self._lane(pipeline_factory).start(routine, threaded=threaded)
+        text = f"routine started: {out.get('title', routine)}" if routine else "live analysis started"
+        self._record(self._now(), "task", text)
         return out
+
+    def start_analysis(self, pipeline_factory: Any = None, threaded: bool = True, for_camera: bool = False) -> None:
+        """Continuous live analysis (C1, Q12). Never raises: a failure here must not touch the fall lane.
+        ``for_camera``: started with a webcam; if monitoring stopped meanwhile, the lane stops again."""
+        t = self.scfg.tasks
+        if not (t.enabled and t.analysis) or (self.task_lane is not None and self.task_lane.running):
+            return
+        try:
+            self.start_task("", pipeline_factory, threaded)
+        except Exception as exc:
+            log.exception("Live analysis could not start")
+            self._record(self._now(), "warning", f"live analysis could not start: {type(exc).__name__}")
+            return
+        if for_camera and not self._analysis_source and self.task_lane is not None and self.task_lane.analysing:
+            self.task_lane.stop()  # monitoring was stopped while the models were loading
 
     def stop_task(self) -> dict[str, Any]:
         if self.task_lane is not None and self.task_lane.running:
             title = self.task_lane.status().get("title")
+            analysing = self.task_lane.analysing
             self.task_lane.stop()
-            self._record(self._now(), "task", f"routine stopped: {title}")
+            self._record(self._now(), "task", "live analysis stopped" if analysing else f"routine stopped: {title}")
+            if not analysing and self._analysis_source and self._threads:
+                self.start_analysis(for_camera=True)  # back to continuous analysis after a routine
         return self.task_status()
 
     def task_status(self) -> dict[str, Any]:
@@ -570,6 +600,11 @@ class LiveMonitor:
         )
         self._capture.start()
         self.events_on_disk = bool(src.live)  # event log on disk only for a live camera
+        self._analysis_source = isinstance(src, CameraSource)  # a real webcam (never fakes, files or tests)
+        if self._analysis_source:
+            # model loading takes seconds: in the background, so the fall lane starts at once
+            threading.Thread(target=lambda: self.start_analysis(for_camera=True), name="analysis-start",
+                             daemon=True).start()  # fmt: skip
         if self.behaviour is not None:
             self.behaviour.set_persist(src.live)  # daily records only for a live camera
             busy = lambda: self.task_lane is not None and self.task_lane.running  # noqa: E731
@@ -599,6 +634,9 @@ class LiveMonitor:
             self._scanner = None
         if self.behaviour is not None:
             self.behaviour.close()
+        if self.task_lane is not None and self.task_lane.analysing:
+            self.task_lane.stop()  # continuous analysis follows the monitor (a routine stays as before)
+        self._analysis_source = False
         self.alarm.stop_siren()
 
     def close(self) -> None:

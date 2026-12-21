@@ -6,13 +6,11 @@ import { History } from "./components/History";
 import { LiveMonitor } from "./components/LiveMonitor";
 import { Setup } from "./components/Setup";
 import { SystemCheck } from "./components/SystemCheck";
-import { Tasks } from "./components/Tasks";
 import { Icon } from "./icons";
 import type { Json } from "./status";
 
 export const TABS: [string, string, string][] = [
   ["live", "Live monitor", "activity"],
-  ["tasks", "Routines", "list"],
   ["history", "History", "chart"],
   ["analyze", "Video analysis", "upload"],
   ["setup", "Setup", "settings"],
@@ -73,7 +71,6 @@ export default function App() {
       </nav>
       <main className="main">
         {tab === "live" && <LiveMonitor settings={settings} onSetup={() => go("setup")} />}
-        {tab === "tasks" && <Tasks />}
         {tab === "history" && <History />}
         {tab === "analyze" && <Analyze />}
         {tab === "setup" && <Setup settings={settings} onSaved={loadSettings} onDone={() => go("live")} />}

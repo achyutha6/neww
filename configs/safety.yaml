@@ -133,6 +133,10 @@ actions:
 # the fall alarm always has priority (it is never delayed, replaced or muted).
 tasks:
   enabled: true
+  analysis: true                  # continuous live analysis without a routine (C1, Q12): objects, hands,
+                                  #   interactions, activities, descriptions; real webcam only
+  analysis_fps: 3                 # frame skipping: analyse at most this many frames/s (fall lane has priority)
+  routines_in_app: false          # Q3: routines hidden in the app (code and tests stay, dormant)
   fps: 5                          # nominal task-lane rate (activity windows are scaled to it); stirring at
                                   # 1-2 strokes/s needs >= 5 frames/s (SYNTHETIC check: docs/EVALUATION.md J)
   routine_fps:                    # per-routine rate cap (overrides fps): less CPU where it is safe

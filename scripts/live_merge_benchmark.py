@@ -54,7 +54,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", default="data/samples/tea_normal.mp4")
     ap.add_argument("--seconds", type=float, default=40.0)
-    ap.add_argument("--routine", default="make_tea")
+    ap.add_argument("--routine", default="make_tea", help="\"\" = continuous live analysis without a routine")
     ap.add_argument("--name", default="live_merge", help="output file stem in outputs/eval (keeps earlier runs)")
     ap.add_argument("--task", action="append", default=[], metavar="KEY=VALUE", help="a tasks setting, e.g. imgsz=320")
     args = ap.parse_args()
@@ -92,7 +92,7 @@ def main() -> None:
         "| phase | fall-lane fps | fall ms/frame | task-lane fps | task ms/frame | CPU % (all cores) | memory MB |",
         "|---|---|---|---|---|---|---|",
     ]
-    for name, r in (("fall lane only", solo), (f"fall lane + {args.routine}", merged)):
+    for name, r in (("fall lane only", solo), (f"fall lane + {args.routine or 'live analysis'}", merged)):
         rows.append(f"| {name} | {r['fall_fps']} | {r['fall_ms']} | {r['task_fps']} | {r['task_ms'] or '-'} | "
                     f"{r['cpu_percent_of_all_cores']} | {r['rss_mb']} |")  # fmt: skip
     (out / f"{args.name}.md").write_text("\n".join(rows) + "\n", encoding="utf-8")

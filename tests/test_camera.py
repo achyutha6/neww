@@ -94,7 +94,9 @@ def test_live_status_shows_the_backend(cfg, tmp_path):
     from hbu.pose.estimator import MockPoseEstimator
     from hbu.safety.config import safety_config
 
-    scfg = safety_config(cfg).updated({"alerts": {"dir": str(tmp_path / "alerts")}, "actions": {"mode": "rules"}})
+    scfg = safety_config(cfg).updated(
+        {"alerts": {"dir": str(tmp_path / "alerts")}, "actions": {"mode": "rules"}, "tasks": {"analysis": False}}
+    )  # a CameraSource counts as a real webcam: no analysis models in this test
     m = LiveMonitor(cfg, scfg, estimator=MockPoseEstimator([]), player=MockPlayer(), sinks=[MockSink()],
                     speak=lambda _: None)  # fmt: skip
     caps = {cv2.CAP_DSHOW: FakeCapture(opens=False), cv2.CAP_MSMF: FakeCapture(tail=ROOM)}
