@@ -35,8 +35,8 @@ If the person is still on the floor 2 minutes after a cancel, the monitor checks
   clearest first). Hold a small object still for a few seconds: the extra-object detector looks every
   4 seconds. If part of your body is out of view it says so (for example "partly visible: legs not
   visible") instead of guessing your posture. Under the picture a sentence describes what HBU sees
-  ("You are sitting. I can see a cup and a dining table. The cup is on the dining table.") and small
-  chips show where things are ("cup on table").
+  around the person, nearest first ("You are sitting. Around you: a phone in your hand, a cup on the
+  table and a chair.") and small chips list those objects.
 - **Right:** the fall panel. While all is well it is small; during a fall check, a warning, an alarm
   or while the buzzer sounds it becomes large with a very large **I AM OK** button. Below it: the
   Behaviour card, **Find my things** and the event log.

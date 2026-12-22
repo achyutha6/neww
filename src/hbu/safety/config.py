@@ -172,6 +172,7 @@ class BehaviourCfg(_S):
     open_vocab_interval_s: float = 4.0  # slower than the COCO scan (heavier on a CPU)
     open_vocab_imgsz: int = 416  # larger than the COCO scan: small things such as a pen or a phone
     open_vocab_conf: float = 0.3
+    around_distance: float = 1.5  # objects "around the person": within this many person heights of the body
     scan_imgsz: int = 320
     scan_conf: float = 0.35
     scan_classes: list[str] = Field(default_factory=lambda: ["cell phone", "laptop", "keyboard", "mouse", "book"])

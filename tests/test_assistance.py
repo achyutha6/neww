@@ -34,7 +34,7 @@ def test_live_description_names_activity_objects_and_place(cfg, tmp_path):
         clock["t"] += 1
         m._scan_result(clock["t"], scan)
     text = m.status()["description"]
-    assert text == "You are sitting. I can see a cup and a dining table. The cup is on the dining table."
+    assert text == "You are sitting. Around you: a dining table and a cup on the dining table."
     m.person_actions = {1: "unclear"}
     assert not m.describe().startswith("You are")  # unclear posture: not described
     m.close()

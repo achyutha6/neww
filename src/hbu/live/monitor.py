@@ -374,6 +374,16 @@ class LiveMonitor:
         if speak and self.cfg.assist.output in ("speech", "both") and self.fall_quiet():
             self._speak_task(text)
 
+    def around(self) -> list[dict[str, Any]]:
+        """Detected objects around the main person, nearest first, with "in the hand" / "on the ..." / "near"."""
+        if not self.persons:
+            return []
+        from hbu.perception.around import objects_around
+
+        main = max(self.persons, key=lambda p: p.bbox.area)
+        return objects_around(main, self._fresh_objects(), self.relations, self.scfg.behaviour.around_distance,
+                              self.scfg.fall.min_keypoint_conf)  # fmt: skip
+
     def describe(self) -> str:
         """Live assistance without routines (requirement 9): the current activity and the objects in view,
         from the body action, the behaviour context and the object scan; only what was detected."""
@@ -387,6 +397,12 @@ class LiveMonitor:
             parts.append(f"You are {title(beh)}.")
         elif action in BODY_PHRASES:
             parts.append(BODY_PHRASES[action])
+        around = self.around()
+        if around:  # objects around the main person, nearest first (requirement 2)
+            from hbu.perception.around import around_text
+
+            parts.append(around_text(around[:5]))
+            return " ".join(parts)
         names: list[str] = []
         for o in sorted(self.live_boxes(), key=lambda o: -o.conf):
             n = o.label.replace("_", " ")
@@ -690,6 +706,7 @@ class LiveMonitor:
             "hand_object": self.task_lane.status().get("hand_object") if self.task_lane is not None else None,
             "relations": [r.to_dict() for r in self.relations],
             "description": self.describe(),
+            "around": self.around(),
             "finder": {
                 "enabled": self.scfg.finder.enabled,
                 "objects": list(self.scfg.finder.objects),

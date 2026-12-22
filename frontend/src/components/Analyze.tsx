@@ -48,6 +48,11 @@ function PhotoCard() {
           {(out.people ?? []).filter((p: Json) => p.visibility).map((p: Json) => (
             <p key={p.id} className="small muted" style={{ margin: "4px 0 0" }}>Person #{p.id}: {p.visibility}</p>
           ))}
+          {(out.people ?? []).filter((p: Json) => (p.around ?? []).length).map((p: Json) => (
+            <p key={`a${p.id}`} className="small" style={{ margin: "4px 0 0" }}>
+              <b>Around person #{p.id}:</b> {p.around.map((o: Json) => o.where === "near" ? o.label : `${o.label} (${o.where})`).join(", ")}
+            </p>
+          ))}
           <p className="small muted" style={{ margin: "6px 0 0" }}>Analysed on this PC; the photo is not saved.</p>
         </div>
       )}

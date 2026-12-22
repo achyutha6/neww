@@ -50,9 +50,9 @@ detector:
     # bundled in models/, no internet or text model needed. Tags below are never shown (the pose draws people).
     live_model: yoloe-11s-seg-pf.pt
     live_ignore: [person, man, woman, boy, girl, child, baby, people, adult, face, head, hair, hand, arm, finger,
-                  eye, nose, mouth, ear, beard, skin, neck, leg, foot, wall, floor, ceiling, room, window, door,
-                  curtain, carpet, shirt, t-shirt, jacket, coat, clothing, sweater, hoodie, jeans, trousers,
-                  dress, footwear, shoe, sock, indoor, interior, home, house, light, shadow]
+                  eye, nose, mouth, ear, beard, skin, neck, leg, foot, wall, floor, ceiling, room, shirt, t-shirt,
+                  jacket, coat, clothing, sweater, hoodie, jeans, trousers, dress, footwear, shoe, sock, indoor,
+                  interior, home, house, shadow]   # furniture, doors, windows, lamps are kept
 
 vocabulary_file: configs/object_vocabulary.yaml
 safety_file: configs/safety.yaml   # fall monitoring thresholds (real-time seconds)

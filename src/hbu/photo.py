@@ -20,6 +20,7 @@ from hbu.assist.overlay import _text, draw_skeleton
 from hbu.config import Config
 from hbu.live.behaviour import SeenObject
 from hbu.live.draw import draw_objects
+from hbu.perception.around import around_text, objects_around
 from hbu.perception.relations import relations
 from hbu.pose.actions import ActionFeatureExtractor, rule_action
 from hbu.pose.keypoints import missing_parts, visibility_text
@@ -131,7 +132,10 @@ def analyze_photo(img: np.ndarray, cfg: Config, estimate: Estimate, detect: Dete
         if o.label not in names:
             names.append(o.label)
     rc = cfg.relations  # one image: no smoothing over time, so the threshold applies directly
-    rels = [r.text for r in relations(objs, rc) if r.confidence >= rc.min_conf] if rc.enabled else []
+    rel_objs = [r for r in relations(objs, rc) if r.confidence >= rc.min_conf] if rc.enabled else []
+    rels = [r.text for r in rel_objs]
+    for info, p in zip(people, persons, strict=True):  # objects around each person, nearest first
+        info["around"] = objects_around(p, objs, rel_objs, min_conf=min_conf)
     out = img.copy()
     draw_objects(out, objs, max_labels)
     for info, p in zip(people, persons, strict=True):
@@ -148,7 +152,8 @@ def analyze_photo(img: np.ndarray, cfg: Config, estimate: Estimate, detect: Dete
         "objects": [{"label": o.label, "confidence": round(o.conf, 2), "box": [round(v, 1) for v in o.bbox.to_list()]}
                     for o in sorted(objs, key=lambda o: -o.conf)],  # fmt: skip
         "relations": rels,
-        "description": describe(people, names, rels),
+        "description": " ".join(x for x in (describe(people, names, rels),
+                                             around_text(people[0]["around"], you=False) if people else "") if x),
         "width": int(img.shape[1]),
         "height": int(img.shape[0]),
     }

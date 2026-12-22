@@ -129,9 +129,13 @@ function ObservationRow({ s }: { s: Json | null }) {
     <div className="health" aria-label="Current observation">
       <Pill kind="neutral" icon="user">Body: {pretty(person.action)}</Pill>
       {person.visibility && <Pill kind="neutral" icon="eye">{person.visibility}</Pill>}
-      {(s?.relations ?? []).slice(0, 4).map((r: Json) => (
-        <Pill key={r.text} kind="info" icon="pin">{r.text}</Pill>
-      ))}
+      {(s?.around ?? []).length > 0
+        ? (s?.around ?? []).slice(0, 6).map((o: Json) => (  // objects around the person, nearest first
+          <Pill key={o.label} kind="info" icon="pin">{o.label}{o.where !== "near" ? ` · ${o.where}` : ""}</Pill>
+        ))
+        : (s?.relations ?? []).slice(0, 4).map((r: Json) => (
+          <Pill key={r.text} kind="info" icon="pin">{r.text}</Pill>
+        ))}
       {activity && <Pill kind="info" icon="laptop">Activity: {pretty(activity)}</Pill>}
       {s?.task?.hand_object && <Pill kind="info" icon="hand">Hands: {s.task.hand_object}</Pill>}
       {indicators.map((i) => <Badge key={i} kind="warn" icon="heart">Possible injury sign: {i}</Badge>)}
