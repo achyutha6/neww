@@ -36,7 +36,10 @@ def test_live_description_names_activity_objects_and_place(cfg, tmp_path):
     text = m.status()["description"]
     assert text == "You are sitting. Around you: a dining table and a cup on the dining table."
     m.person_actions = {1: "unclear"}
-    assert not m.describe().startswith("You are")  # unclear posture: not described
+    m.visibility = {1: "partly visible: hips and legs not visible"}
+    m.behaviour.current = "unclear"  # as on the real webcam (2026-12-23): it said "You are unclear."
+    assert m.describe().startswith("I can't tell your posture: hips and legs not visible.")
+    assert "You are unclear" not in m.describe()
     m.close()
 
 

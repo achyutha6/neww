@@ -418,10 +418,14 @@ class LiveMonitor:
         main = max(self.persons, key=lambda p: p.bbox.area) if self.persons else None
         action = self.person_actions.get(main.track_id) if main is not None else None
         beh = self.behaviour.current if self.behaviour is not None else None
-        if beh and beh not in ("away", "unknown", "lying_down", "sitting", "standing", "walking"):
+        if beh and beh not in ("away", "unknown", "unclear", "lying_down", "sitting", "standing", "walking"):
             parts.append(f"You are {title(beh)}.")
         elif action in BODY_PHRASES:
             parts.append(BODY_PHRASES[action])
+        elif action == "unclear" and main is not None:  # stated plainly (requirement 8), never "You are unclear."
+            seen = self.visibility.get(main.track_id, "")
+            why = f": {seen.replace('partly visible: ', '')}" if seen.startswith("partly visible") else ""
+            parts.append(f"I can't tell your posture{why}.")
         around = self.around()
         if around:  # objects around the main person, nearest first (requirement 2)
             from hbu.perception.around import around_text
