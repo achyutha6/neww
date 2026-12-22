@@ -39,7 +39,8 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
 
   const task = s?.task ?? {}; // the live analysis lane (no routine, C1)
   const urgent = needsOk(s); // buzzer, check-in, warning or alarm: large I AM OK; otherwise a compact panel
-  let caption: string | null = task.running ? task.description || null : null;
+  // the live analysis description when it runs, else the light description (activity and objects in view)
+  let caption: string | null = (task.running && task.description) || s?.description || null;
   if (task.paused) caption = task.pause_reason || "Live analysis paused.";
   // e.g. "Live analysis paused: keeping the fall monitor fast" (the fall lane always comes first)
 

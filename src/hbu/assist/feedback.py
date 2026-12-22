@@ -128,8 +128,9 @@ class FeedbackManager:
             self.suppressed[reason] += 1
 
     def _modalities(self) -> list[str]:
-        m = self.cfg.modalities
-        return [name for name, on in (("text", m.text), ("audio", m.audio), ("visual", m.visual)) if on]
+        m, out = self.cfg.modalities, self.cfg.output  # Q8: speech | text | both
+        text, audio = m.text and out != "speech", m.audio and out != "text"
+        return [name for name, on in (("text", text), ("audio", audio), ("visual", m.visual)) if on]
 
     def _shape(self, text: str) -> str:
         if self.cfg.verbosity == "brief":

@@ -93,6 +93,17 @@ def make_source(source: int | str, scfg: SafetyCfg) -> FrameSource:
     return VideoFileSource(path)
 
 
+BODY_PHRASES = {  # body action -> a plain description (only detected actions; "unclear" says nothing)
+    "standing": "You are standing.",
+    "sitting": "You are sitting.",
+    "walking": "You are walking.",
+    "lying_down": "You are lying down.",
+    "bending": "You are bending down.",
+    "waving": "You are waving.",
+    "reaching": "You are reaching for something.",
+}
+
+
 class LiveMonitor:
     def __init__(
         self,
@@ -218,8 +229,12 @@ class LiveMonitor:
 
     def _behaviour_say(self, text: str) -> None:
         self._record(self._now(), "prompt", text)
-        if self.scfg.behaviour.speak:
-            self._speak_task(text)  # the task voice: played only while no fall episode is active
+        self.assist(text, "reminder", speak=self.scfg.behaviour.speak)  # spoken / shown per assist.output (Q8)
+
+    def _lane_say(self, text: str) -> None:
+        """Voice of the optional live analysis lane: only when assist.output includes speech."""
+        if self.cfg.assist.output in ("speech", "both"):
+            self._speak_task(text)
 
     def _default_sinks(self) -> list[AlertSink]:
         return [JsonlSink(self.alerts_dir)]  # the alert log; the alarm itself is siren, voice and screen
@@ -321,7 +336,7 @@ class LiveMonitor:
                 self.cfg,
                 self.scfg.tasks,
                 self.fall_quiet,
-                self._speak_task,
+                self._lane_say,
                 self.fall_fps,
                 pipeline_factory,
                 self.clock,
@@ -355,13 +370,40 @@ class LiveMonitor:
         self.relations = self.relation_tracker.update(relations(objs, self.cfg.relations), now)
         self.finder.update(self.relations, now)
 
-    def assist(self, text: str, kind: str = "assist") -> None:
+    def assist(self, text: str, kind: str = "assist", speak: bool = True) -> None:
         """Assistance as speech, text or both (``assist.output``, Q8). Speech uses the task voice: it is
         played only while no fall episode is active, so it never delays or replaces a fall warning."""
         self.assist_messages.append({"time": datetime.fromtimestamp(self.wall()).strftime("%H:%M:%S"),
                                      "text": text, "kind": kind})  # fmt: skip
-        if self.cfg.assist.output in ("speech", "both") and self.fall_quiet():
+        if speak and self.cfg.assist.output in ("speech", "both") and self.fall_quiet():
             self._speak_task(text)
+
+    def describe(self) -> str:
+        """Live assistance without routines (requirement 9): the current activity and the objects in view,
+        from the body action, the behaviour context and the object scan; only what was detected."""
+        from hbu.live.behaviour import title
+
+        parts: list[str] = []
+        main = max(self.persons, key=lambda p: p.bbox.area) if self.persons else None
+        action = self.person_actions.get(main.track_id) if main is not None else None
+        beh = self.behaviour.current if self.behaviour is not None else None
+        if beh and beh not in ("away", "unknown", "lying_down", "sitting", "standing", "walking"):
+            parts.append(f"You are {title(beh)}.")
+        elif action in BODY_PHRASES:
+            parts.append(BODY_PHRASES[action])
+        names: list[str] = []
+        for o in sorted(self.live_boxes(), key=lambda o: -o.conf):
+            n = o.label.replace("_", " ")
+            if n not in names and n != "person":
+                names.append(n)
+        if names:
+            shown = [("an " if n[0] in "aeiou" else "a ") + n for n in names[:4]]
+            listed = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+            parts.append(f"I can see {listed}.")
+        if self.relations:
+            r = self.relations[0]
+            parts.append(f"The {r.subject} is {r.relation} the {r.object}.")
+        return " ".join(parts)
 
     def where(self, name: str) -> dict[str, Any]:
         """The "Where are my ...?" button (N3): a location only from recent relations above the threshold."""
@@ -647,6 +689,7 @@ class LiveMonitor:
             "warnings": list(self.warnings.values()),
             "hand_object": self.task_lane.status().get("hand_object") if self.task_lane is not None else None,
             "relations": [r.to_dict() for r in self.relations],
+            "description": self.describe(),
             "finder": {
                 "enabled": self.scfg.finder.enabled,
                 "objects": list(self.scfg.finder.objects),

@@ -402,3 +402,8 @@ perception) because no real labelled clips exist yet.
 - SYNTHETIC cooking scene (`hbu/synthetic/cooking_scenario.py`): cutting -> mixing -> stirring -> cooking found in order on 3 seeds (short "adding something" segments between steps). Routine videos unchanged: SYNTHETIC frame accuracy 0.9401 before and after (tea 0.9268, medicine 0.9593, brush 0.9751; 2 seeds per variant); no food label appears in them.
 - Video summary and Analyze page: "Activity flow: cutting → mixing → cooking." (handling, idle, unclear and segments < 2 s left out). Not checked on real video (Q6 pending); pan, pot and cutting board need YOLO-World.
 - Tests: tests/test_food_prep.py (4), activity vocabulary test extended. ruff clean, fast 410, slow 4, Vitest 20.
+
+## Client requirements, Step 16: assistance without routines (requirement 9, Q8): 2026-12-22
+- Live: a light description of the activity and the objects in view (`LiveMonitor.describe`: body action or behaviour context, up to 4 scanned objects, the strongest relation; nothing for "unclear"), shown as the caption under the camera; works with the heavy analysis off.
+- `assist.output: speech | text | both` now also governs the behaviour reminders (kept), the optional analysis voice and the video prompts (text drops audio, speech drops the text log). Speech always uses the task voice, never during a fall check or alarm.
+- Tests: tests/test_assistance.py (3). ruff clean, fast 413, slow 4, Vitest 20.
