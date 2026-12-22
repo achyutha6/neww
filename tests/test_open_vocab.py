@@ -98,17 +98,17 @@ def test_extra_detector_leaves_out_body_and_room_tags(cfg):
     import torch
 
     class Boxes:
-        xyxy = torch.tensor([[10.0, 10, 20, 60], [0, 0, 300, 400], [50, 50, 90, 70]])
-        cls = torch.tensor([0.0, 1, 2])
-        conf = torch.tensor([0.7, 0.9, 0.5])
+        xyxy = torch.tensor([[10.0, 10, 20, 60], [0, 0, 300, 400], [50, 50, 90, 70], [0, 0, 200, 300], [5, 5, 9, 9]])
+        cls = torch.tensor([0.0, 1, 2, 3, 4])
+        conf = torch.tensor([0.7, 0.9, 0.5, 0.6, 0.4])
 
-    class Result:
-        boxes, names = Boxes(), {0: "pen", 1: "person", 2: "phone"}
+    class Result:  # labels seen as false on the test webcam: a person role and a rare object
+        boxes, names = Boxes(), {0: "pen", 1: "person", 2: "iphone", 3: "college student", 4: "harpsichord"}
 
     det = OpenVocabDetector(cfg)
     det._model = type("M", (), {"predict": lambda self, *a, **k: [Result()]})()
     assert det.prompt_free and det.available()  # the weights are bundled in models/
-    assert [o.label for o in det.detect(np.zeros((8, 8, 3), np.uint8))] == ["pen", "phone"]
+    assert [o.label for o in det.detect(np.zeros((8, 8, 3), np.uint8))] == ["pen", "phone"]  # household only
 
 
 @pytest.mark.slow
@@ -117,5 +117,18 @@ def test_real_yoloe_finds_objects_offline(cfg):
     import ultralytics
 
     img = cv2.imread(str(Path(ultralytics.__file__).parent / "assets" / "bus.jpg"))
-    labels = {o.label for o in OpenVocabDetector(cfg).detect(img)}
-    assert "bus" in labels and "person" not in labels
+    det = OpenVocabDetector(cfg, conf=0.1)
+    labels = {o.label for o in det.detect(img)}
+    allowed = det.allow | set(det.synonyms.values())
+    assert labels <= allowed and "person" not in labels and "bus" not in labels  # household names only
+
+
+def test_large_boxes_on_the_person_are_dropped_small_held_things_stay():
+    from hbu.perception.open_vocab import off_person
+    from hbu.schemas import PersonState
+
+    p = PersonState(1, BBox(100, 50, 300, 450))
+    jacket = SeenObject("jacket", 0.6, BBox(110, 150, 290, 300), 0.0)  # large and on the person
+    phone = SeenObject("phone", 0.6, BBox(200, 200, 230, 250), 0.0)  # small, in the hand
+    chair = SeenObject("chair", 0.6, BBox(280, 250, 420, 450), 0.0)  # beside the person
+    assert [o.label for o in off_person([jacket, phone, chair], [p])] == ["phone", "chair"]

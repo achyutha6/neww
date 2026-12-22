@@ -197,7 +197,7 @@ finder:
   objects:                        # searchable name: detector labels (N4)
     keys: [keys, key]
     wallet: [wallet, purse]
-    phone: [cell phone, mobile phone, phone]
+    phone: [cell phone, mobile phone, phone, iphone, smartphone]
   recent_s: 300
   announce: true
   announce_cooldown_s: 120

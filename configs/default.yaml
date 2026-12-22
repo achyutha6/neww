@@ -49,6 +49,22 @@ detector:
     # names (pen, pencil, phone, key, cup, glasses, watch, remote, pan, pot, cutting board...; no "wallet"),
     # bundled in models/, no internet or text model needed. Tags below are never shown (the pose draws people).
     live_model: yoloe-11s-seg-pf.pt
+    # Only everyday household names from the extra detector are shown (its 4,585-name list also has people,
+    # occupations, clothing and rare things that were seen as false labels on the test webcam). Empty = all.
+    live_allow: [pen, pencil, crayon, phone, iphone, smartphone, key, remote, cup, mug, wine glass, bottle, jar,
+                 can, book, notebook, magazine, paper, envelope, laptop, computer, keyboard, mouse, monitor,
+                 screen, tablet, television, chair, computer chair, office chair, armchair, stool, table, couch,
+                 bed, pillow, blanket, lamp, table lamp, door, window, curtain, blind, clock, alarm clock, watch,
+                 glasses, sunglasses, bag, backpack, handbag, plate, bowl, spoon, fork, knife, pan, frying pan,
+                 pot, cutting board, tray, carrot, apple, banana, orange, tomato, onion, potato, bread, towel,
+                 toothbrush, toothpaste, scissors, tissue, box, cardboard box, basket, shelf, bookshelf, cabinet,
+                 drawer, fridge, microwave, oven, stove, sink, faucet, fan, heater, plant, flower, vase,
+                 picture frame, picture, mirror, charger, cable, umbrella, hat, cap, toy, ball, bin, candle,
+                 calendar, medicine, first-aid kit, thermometer, cane, wheelchair, crutch, ring, bracelet,
+                 necklace, guitar, camera, speaker, printer, router, light switch, socket, ironing board, iron,
+                 hanger, broom]
+    live_synonyms: {iphone: phone, smartphone: phone, computer chair: chair, office chair: chair, armchair: chair,
+                    television: tv, frying pan: pan, alarm clock: clock, table lamp: lamp, cardboard box: box}
     live_ignore: [person, man, woman, boy, girl, child, baby, people, adult, face, head, hair, hand, arm, finger,
                   eye, nose, mouth, ear, beard, skin, neck, leg, foot, wall, floor, ceiling, room, shirt, t-shirt,
                   jacket, coat, clothing, sweater, hoodie, jeans, trousers, dress, footwear, shoe, sock, indoor,

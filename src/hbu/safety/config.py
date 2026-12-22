@@ -215,7 +215,7 @@ class FinderCfg(_S):
     enabled: bool = True
     objects: dict[str, list[str]] = Field(  # searchable name -> detector labels (N4: keys, wallet, phone)
         default_factory=lambda: {"keys": ["keys", "key"], "wallet": ["wallet", "purse"],
-                                 "phone": ["cell phone", "mobile phone", "phone"]}  # fmt: skip
+                                 "phone": ["cell phone", "mobile phone", "phone", "iphone", "smartphone"]}  # fmt: skip
     )
     recent_s: float = 300.0  # a location older than this is not spoken ("I can't find ...")
     announce: bool = True  # say the known locations when searching is recognised

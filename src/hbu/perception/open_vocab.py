@@ -25,6 +25,25 @@ def _iou(a: BBox, b: BBox) -> float:
     return inter / union if union > 0 else 0.0
 
 
+def off_person(objects: list[Any], persons: list[Any], max_share: float = 0.15, on: float = 0.6) -> list[Any]:
+    """Drops large boxes lying mostly on a person (labels of the person, clothing or hair); small things
+    in the hand or on the lap (a phone, a pen) stay."""
+    out = []
+    for o in objects:
+        b, area = o.bbox, max(o.bbox.width * o.bbox.height, 1.0)
+        drop = False
+        for p in persons:
+            pb = p.bbox
+            ix = max(0.0, min(b.x2, pb.x2) - max(b.x1, pb.x1))
+            iy = max(0.0, min(b.y2, pb.y2) - max(b.y1, pb.y1))
+            if ix * iy / area > on and area > max_share * max(pb.width * pb.height, 1.0):
+                drop = True
+                break
+        if not drop:
+            out.append(o)
+    return out
+
+
 def merge_objects(primary: list[Any], extra: list[Any], iou: float = 0.5) -> list[Any]:
     """``primary`` plus the ``extra`` boxes that do not overlap one of them (no double boxes)."""
     return list(primary) + [e for e in extra if all(_iou(e.bbox, p.bbox) < iou for p in primary)]
@@ -39,6 +58,8 @@ class OpenVocabDetector:
         ov = cfg.detector.open_vocab
         self.model_name = ov.live_model
         self.ignore = {s.lower() for s in ov.live_ignore}
+        self.allow = {s.lower() for s in ov.live_allow}
+        self.synonyms = {k.lower(): v.lower() for k, v in ov.live_synonyms.items()}
 
     @property
     def prompt_free(self) -> bool:
@@ -77,6 +98,7 @@ class OpenVocabDetector:
             for b, c, p in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.cls.cpu().numpy(), r.boxes.conf.cpu().numpy(),
                                strict=True):  # fmt: skip
                 label = str(r.names[int(c)]).lower()
-                if label not in self.ignore:
-                    out.append(SeenObject(label, float(p), BBox(*map(float, b)), 0.0))
+                if label in self.ignore or (self.allow and label not in self.allow):
+                    continue  # people, clothing, rare names: not shown (household objects only)
+                out.append(SeenObject(self.synonyms.get(label, label), float(p), BBox(*map(float, b)), 0.0))
         return out

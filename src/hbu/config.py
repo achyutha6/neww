@@ -66,6 +66,8 @@ class OpenVocabCfg(_Section):
     live_classes: list[str] = Field(default_factory=list)  # a YOLO-World live model's class list
     live_model: str = "yoloe-11s-seg-pf.pt"  # live and photo extra objects (YOLOE prompt-free: 4,585 names)
     live_ignore: list[str] = Field(default_factory=list)  # body, clothing and room tags left out
+    live_allow: list[str] = Field(default_factory=list)  # only these extra-object names are shown (empty = all)
+    live_synonyms: dict[str, str] = Field(default_factory=dict)  # e.g. iphone -> phone
 
 
 class DetectorCfg(_Section):

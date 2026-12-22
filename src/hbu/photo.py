@@ -55,13 +55,15 @@ def load_models(cfg: Config, pose_model: str, detector_model: str) -> tuple[Esti
                 out.append(PersonState(i + 1, BBox(*map(float, b)), pose=kps[i]))
         return out
 
-    from hbu.perception.open_vocab import OpenVocabDetector, merge_objects
+    from hbu.perception.open_vocab import OpenVocabDetector, merge_objects, off_person
 
     extra = OpenVocabDetector(cfg, imgsz=640, conf=0.3)  # objects COCO lacks (a pen, keys...), when bundled
 
     def detect(img: np.ndarray) -> list[SeenObject]:
         coco = coco_detect(img)
-        return merge_objects(coco, extra.detect(img)) if extra.available() else coco
+        if not extra.available():
+            return coco
+        return merge_objects(coco, off_person(extra.detect(img), estimate(img)))
 
     def coco_detect(img: np.ndarray) -> list[SeenObject]:
         r = det.predict(img, imgsz=640, conf=cfg.detector.conf, classes=classes, device=device, verbose=False)[0]

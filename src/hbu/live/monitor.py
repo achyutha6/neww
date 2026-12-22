@@ -465,13 +465,13 @@ class LiveMonitor:
     def _fresh_objects(self) -> list[SeenObject]:
         """Objects of the latest scans while still fresh (2.5 scan periods, at least 2 s); an extra-object
         box overlapping a COCO box is dropped (no double boxes)."""
-        from hbu.perception.open_vocab import merge_objects
+        from hbu.perception.open_vocab import merge_objects, off_person
 
         b, now = self.scfg.behaviour, self.clock()
         parts = []
         for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
             parts.append(objs if now - at <= max(2.0, 2.5 * every) else [])
-        return merge_objects(parts[0], parts[1])
+        return merge_objects(parts[0], off_person(parts[1], self.persons))
 
     def live_boxes(self) -> list[SeenObject]:
         """The labelled boxes for the live view (behaviour.show_boxes)."""
