@@ -139,6 +139,12 @@ class LiveMonitor:
 
         self.relation_tracker = RelationTracker(self.cfg.relations)  # on / next to / near (addition B)
         self.relations: list[Any] = []
+        from hbu.live.finder import ObjectFinder, SearchDetector
+
+        self.finder = ObjectFinder(self.scfg.finder)  # where each searchable object was last seen
+        self.search = SearchDetector(self.scfg.finder, self.scfg.fall.min_keypoint_conf)
+        self.assist_messages: deque[dict[str, Any]] = deque(maxlen=10)  # spoken / shown assistance (Q8)
+        self._announced_t = -1e9
         self._slot = LatestFrame()
         self._source_checks_quality = True
         self.sinks: list[AlertSink] = []
@@ -347,6 +353,41 @@ class LiveMonitor:
             if now - at <= max(2.0, 2.5 * every):
                 objs += seen
         self.relations = self.relation_tracker.update(relations(objs, self.cfg.relations), now)
+        self.finder.update(self.relations, now)
+
+    def assist(self, text: str, kind: str = "assist") -> None:
+        """Assistance as speech, text or both (``assist.output``, Q8). Speech uses the task voice: it is
+        played only while no fall episode is active, so it never delays or replaces a fall warning."""
+        self.assist_messages.append({"time": datetime.fromtimestamp(self.wall()).strftime("%H:%M:%S"),
+                                     "text": text, "kind": kind})  # fmt: skip
+        if self.cfg.assist.output in ("speech", "both") and self.fall_quiet():
+            self._speak_task(text)
+
+    def where(self, name: str) -> dict[str, Any]:
+        """The "Where are my ...?" button (N3): a location only from recent relations above the threshold."""
+        if name.lower() not in self.scfg.finder.objects:
+            raise ValueError(f"Not a searchable object: {name!r}; choose from {sorted(self.scfg.finder.objects)}")
+        text, found = self.finder.where(name, self.clock())
+        self.assist(text, "where")
+        return {"object": name.lower(), "text": text, "found": found}
+
+    def _searching(self, t: float, persons: list[PersonState]) -> None:
+        """Searching recognised (proposed definition): say the known locations, at most every cooldown."""
+        f = self.scfg.finder
+        if not f.enabled or not persons:
+            return
+        main = max(persons, key=lambda p: p.bbox.area)
+        started = self.search.update(t, main.pose, self.person_actions.get(main.track_id))
+        if not started:
+            return
+        self._record(t, "behaviour", "searching recognised")
+        if not f.announce or self.clock() - self._announced_t < f.announce_cooldown_s:
+            return
+        now = self.clock()
+        found = [txt for txt, ok in (self.finder.where(n, now) for n in f.objects) if ok]
+        if found:
+            self._announced_t = now
+            self.assist("Are you looking for something? " + " ".join(found), "searching")
 
     def _extra_result(self, t: float, objs: list[SeenObject]) -> None:
         self.seen_extra = (self.clock(), objs)
@@ -471,6 +512,7 @@ class LiveMonitor:
             self.visibility = {p.track_id: visibility_text(missing_parts(p.pose, mc)) for p in persons}
             if self.actions is not None:
                 self.person_actions = self.actions.update(self.shown_persons, t, self.frames)
+            self._searching(t, self.shown_persons)
             self._handle(events, t)
             self.proc_times.append(time.perf_counter() - started)
         # after the fall logic and outside its lock: the advisory layers can never delay it
@@ -605,6 +647,13 @@ class LiveMonitor:
             "warnings": list(self.warnings.values()),
             "hand_object": self.task_lane.status().get("hand_object") if self.task_lane is not None else None,
             "relations": [r.to_dict() for r in self.relations],
+            "finder": {
+                "enabled": self.scfg.finder.enabled,
+                "objects": list(self.scfg.finder.objects),
+                "searching": self.search.searching,
+                "messages": list(self.assist_messages)[-3:],
+                "output": self.cfg.assist.output,
+            },
             **self.alarm.status(),
         }
         if brief:

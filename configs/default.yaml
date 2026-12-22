@@ -137,6 +137,7 @@ vlm:
     max_image_side: 384
 
 assist:
+  output: both            # Q8: assistance spoken, as text, or both: speech | text | both
   modalities:
     text: true
     audio: true

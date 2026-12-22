@@ -207,6 +207,24 @@ class RecordsCfg(_S):
     save_live_events: bool = True  # live camera event log -> events_YYYY-MM-DD.jsonl in behaviour.records_dir
 
 
+class FinderCfg(_S):
+    """Searching, object finding and spoken locations (addition B, N3, N4)."""
+
+    enabled: bool = True
+    objects: dict[str, list[str]] = Field(  # searchable name -> detector labels (N4: keys, wallet, phone)
+        default_factory=lambda: {"keys": ["keys", "key"], "wallet": ["wallet", "purse"],
+                                 "phone": ["cell phone", "mobile phone", "phone"]}  # fmt: skip
+    )
+    recent_s: float = 300.0  # a location older than this is not spoken ("I can't find ...")
+    announce: bool = True  # say the known locations when searching is recognised
+    announce_cooldown_s: float = 120.0
+    search_window_s: float = 20.0  # PROPOSED searching definition (to be approved, Q5)
+    min_reaches: int = 2  # reaching or bending episodes
+    min_walk_s: float = 3.0  # walking between places
+    min_head_turns: int = 2  # looking around
+    head_turn: float = 0.25  # nose offset from the shoulder midpoint (shoulder widths) that counts as a turn
+
+
 # Speed profiles (requirement 12, Q10). A profile fills in these settings unless they are set explicitly
 # in configs/safety.yaml or configs/safety.local.yaml (explicit values always win). "low" is tuned for
 # the i5-8350U test laptop (4 cores, no GPU); "balanced" and "high" use larger models (downloaded on
@@ -275,6 +293,7 @@ class SafetyCfg(_S):
     alerts: AlertsCfg = Field(default_factory=AlertsCfg)
     records: RecordsCfg = Field(default_factory=RecordsCfg)
     performance: PerformanceCfg = Field(default_factory=PerformanceCfg)
+    finder: FinderCfg = Field(default_factory=FinderCfg)
 
     def updated(self, overrides: dict) -> SafetyCfg:
         from hbu.config import _deep_merge

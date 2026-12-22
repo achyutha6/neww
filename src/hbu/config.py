@@ -11,7 +11,7 @@ import copy
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -212,6 +212,7 @@ class AssistCfg(_Section):
     step_confirm_windows: int = 2
     tts_engines: list[str] = Field(default_factory=lambda: ["pyttsx3", "gtts", "silent"])
     tts_async: bool = True
+    output: Literal["speech", "text", "both"] = "both"  # Q8: assistance spoken, shown as text, or both
 
 
 class RelationsCfg(_Section):

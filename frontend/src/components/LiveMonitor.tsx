@@ -112,6 +112,7 @@ export function LiveMonitor({ settings, onSetup }: { settings: Json | null; onSe
           {msg && <Notice kind="warn">{msg}</Notice>}
           <AnalysisCard task={task} />
           <BehaviourCard b={s?.behaviour} />
+          {s?.running && <FinderCard f={s?.finder} />}
         </div>
       </div>
     </>
@@ -160,6 +161,34 @@ function AnalysisCard({ task }: { task: Json }) {
           {task.slow_warning && <p className="small muted" style={{ margin: "6px 0 0" }}>{task.slow_warning}</p>}
         </>
       )}
+    </Card>
+  );
+}
+
+/** Addition B, N3: "Where are my keys?" buttons; a location only from recent relations, else "I can't find". */
+function FinderCard({ f }: { f: Json }) {
+  const [answer, setAnswer] = useState<string>("");
+  if (!f?.enabled) return null;
+  const ask = async (name: string) => {
+    try {
+      const r = await api.post(`/live/where/${encodeURIComponent(name)}`);
+      setAnswer(r.text);
+    } catch (e) {
+      setAnswer((e as Error).message);
+    }
+  };
+  const last = (f.messages ?? []).slice(-1)[0];
+  return (
+    <Card label="Find my things" icon="pin" right={f.searching ? <Badge kind="info" icon="eye">Searching</Badge> : null}>
+      <div className="health">
+        {(f.objects ?? []).map((name: string) => (
+          <button key={name} className="btn" onClick={() => ask(name)}>Where {name.endsWith("s") ? "are" : "is"} my {name}?</button>
+        ))}
+      </div>
+      {(answer || last) && <p className="small" style={{ margin: "8px 0 0" }} aria-live="polite">{answer || last.text}</p>}
+      <p className="small muted" style={{ margin: "6px 0 0" }}>
+        Keys and wallet need the optional extra-object scan; the phone works without it. Answers are {f.output === "both" ? "spoken and shown" : f.output === "speech" ? "spoken" : "shown"}.
+      </p>
     </Card>
   );
 }

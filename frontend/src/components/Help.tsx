@@ -33,6 +33,18 @@ export function Help() {
             the buzzer.
           </p>
         </Card>
+        <Card label="Find my things" icon="pin">
+          <p style={{ marginTop: 0 }}>
+            On the Live page, press "Where are my keys?" (or wallet, phone). HBU says where it last saw the object, for
+            example "Your keys are on the table, next to the wallet.", but only from what it saw recently and clearly;
+            otherwise it says "I can't find your keys." When it recognises that someone is searching, it says the known
+            places by itself.
+          </p>
+          <p className="small muted" style={{ marginBottom: 0 }}>
+            Keys and wallet need the optional extra-object scan (best effort); the phone works without it. The
+            "searching" rule is a proposal to be agreed with you. Spoken, shown or both: assist.output in the settings.
+          </p>
+        </Card>
         <Card label="Live analysis" icon="activity">
           <p style={{ marginTop: 0 }}>
             When switched on (it is off by default, to keep the fall monitor fast), HBU also describes what it sees: the objects in view, what the hands hold, and

@@ -340,6 +340,14 @@ def add_live_routes(app: FastAPI, cfg: Config, live: Any = None, env_file: Path 
     def live_cancel(source: str = Query("button")) -> dict[str, Any]:
         return monitor().cancel(source[:40])
 
+    @app.post("/live/where/{name}")
+    def live_where(name: str) -> dict[str, Any]:
+        """'Where are my keys?' (N3): the last place seen, only from recent relations above the threshold."""
+        try:
+            return monitor().where(name[:40])
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
     @app.post("/live/test-alarm")
     def live_test_alarm() -> dict[str, Any]:
         m = monitor()

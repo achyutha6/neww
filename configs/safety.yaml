@@ -185,3 +185,22 @@ records:
 # faster CPU or a GPU; check the fall-monitor speed (>= 4 fps) with scripts/live_merge_benchmark.py.
 performance:
   profile: low
+
+# Searching and object finding (addition B): "Where are my keys?" buttons on the Live page, and the known
+# locations said when searching is recognised. Spoken only from relations seen recently (recent_s) and above
+# relations.min_conf (configs/default.yaml); otherwise "I can't find your keys." Keys and wallet need the
+# optional YOLO-World scan (behaviour.open_vocab_scan, best-effort); the phone works with the COCO detector.
+finder:
+  enabled: true
+  objects:                        # searchable name: detector labels (N4)
+    keys: [keys, key]
+    wallet: [wallet, purse]
+    phone: [cell phone, mobile phone, phone]
+  recent_s: 300
+  announce: true
+  announce_cooldown_s: 120
+  search_window_s: 20             # PROPOSED searching definition (to be approved by the owner, Q5):
+  min_reaches: 2                  #   within 20 s: >= 2 reaching or bending, >= 3 s walking and
+  min_walk_s: 3                   #   >= 2 head turns (looking around)
+  min_head_turns: 2
+  head_turn: 0.25
