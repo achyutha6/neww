@@ -79,7 +79,7 @@ Copy-Tree (Join-Path $Root 'models') (Join-Path $app 'models') @()
 Copy-Tree (Join-Path $Root 'data\samples') (Join-Path $app 'data\samples') @()
 Copy-Tree (Join-Path $Root 'docs\client') (Join-Path $app 'docs\client') @()
 Copy-Item (Join-Path $Root 'README.md'), (Join-Path $Root '.env.example') $app
-foreach ($m in 'yolov8n.pt', 'yolov8n-pose.pt', 'hand_landmarker.task', 'activity_clf.joblib', 'body_action_clf.joblib') {
+foreach ($m in 'yolov8n.pt', 'yolov8n-pose.pt', 'yoloe-11s-seg-pf.pt', 'hand_landmarker.task', 'activity_clf.joblib', 'body_action_clf.joblib') {
     if (-not (Test-Path (Join-Path $app "models\$m"))) { throw "model missing: models\$m (run scripts\prefetch_models.py / train scripts)" }
 }
 if (Get-ChildItem $app -Recurse -Force -Filter '.env') { throw '.env must never be packaged' }

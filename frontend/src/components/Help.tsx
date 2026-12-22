@@ -41,7 +41,7 @@ export function Help() {
             places by itself.
           </p>
           <p className="small muted" style={{ marginBottom: 0 }}>
-            Keys and wallet need the optional extra-object scan (best effort); the phone works without it. The
+            Phone and keys work; a wallet is not in the detectors' lists yet. The
             "searching" rule is a proposal to be agreed with you. Spoken, shown or both: assist.output in the settings.
           </p>
         </Card>

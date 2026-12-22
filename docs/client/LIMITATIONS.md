@@ -76,10 +76,13 @@ emergency call button, or a professional alarm service.
 
 ## Added in December 2026 (objects, relations, finding things, photos, food preparation)
 
-- **Objects:** the standard detector knows 80 everyday object types. Keys, wallets, pans, pots and
-  cutting boards are not among them: they need the optional extra-object detector (not installed by
-  default, needs a one-time download) and even then are best effort. On the test webcam no phone or
-  cup was detected in three test runs; the reason is not known (light, distance or angle are likely).
+- **Objects:** two detectors work together. The standard one knows 80 everyday object types (cup, phone,
+  book, laptop, scissors...); it has no "pen", "key" or "pan". The extra-object detector (YOLOE, included)
+  knows about 4,600 names, including pen, pencil, key, glasses, watch, remote, pan, pot and cutting board,
+  but not "wallet". It is slower, so it looks every 4 seconds: hold an object still for a few seconds,
+  in good light, not too far from the camera. Small, thin or partly hidden things (a pen in a fist) can
+  still be missed or named loosely (for example "pencil" for a pen). On the test webcam no phone or cup
+  was detected in three earlier runs; the reason is not known (light, distance or angle are likely).
 - **Where things are:** worked out from the picture only (no depth): "on the table" can really be "in
   front of the table". Unsure places are not said; HBU says "I can't find ..." instead.
 - **Searching and food preparation (cutting, mixing, cooking):** the rules are proposals awaiting your

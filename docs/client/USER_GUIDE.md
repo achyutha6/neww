@@ -31,8 +31,9 @@ If the person is still on the floor 2 minutes after a cancel, the monitor checks
 ## The dashboard (Live monitor tab)
 
 - **Left:** the camera picture with your skeleton, a label such as `#1 MONITORING | sitting`, and
-  labelled boxes around the objects in view (a cup, a phone, a book...; at most 12, the clearest
-  first). If part of your body is out of view it says so (for example "partly visible: legs not
+  labelled boxes around the objects in view (a cup, a phone, a book, a pen, keys...; at most 12, the
+  clearest first). Hold a small object still for a few seconds: the extra-object detector looks every
+  4 seconds. If part of your body is out of view it says so (for example "partly visible: legs not
   visible") instead of guessing your posture. Under the picture a sentence describes what HBU sees
   ("You are sitting. I can see a cup and a dining table. The cup is on the dining table.") and small
   chips show where things are ("cup on table").
@@ -47,8 +48,8 @@ If the person is still on the floor 2 minutes after a cancel, the monitor checks
 Press **Where are my keys?** (or wallet, phone). HBU says where it last saw the object, for example
 "Your keys are on the table, next to the wallet.", but only when it saw that clearly in the last
 5 minutes; otherwise it says "I can't find your keys." When it recognises that someone is searching
-(reaching, walking about and looking around), it says the places it knows by itself. Keys and wallet
-need the optional extra-object detector (best effort); the phone works without it.
+(reaching, walking about and looking around), it says the places it knows by itself. Phone and keys
+work; "wallet" is not in the detectors' lists, so it answers "I can't find your wallet." for now.
 
 ## Photo and video analysis
 

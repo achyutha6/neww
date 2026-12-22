@@ -188,7 +188,7 @@ function FinderCard({ f }: { f: Json }) {
       </div>
       {(answer || last) && <p className="small" style={{ margin: "8px 0 0" }} aria-live="polite">{answer || last.text}</p>}
       <p className="small muted" style={{ margin: "6px 0 0" }}>
-        Keys and wallet need the optional extra-object scan; the phone works without it. Answers are {f.output === "both" ? "spoken and shown" : f.output === "speech" ? "spoken" : "shown"}.
+        Phone and keys work; a wallet is not in the detectors' lists yet. Answers are {f.output === "both" ? "spoken and shown" : f.output === "speech" ? "spoken" : "shown"}.
       </p>
     </Card>
   );

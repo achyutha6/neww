@@ -89,11 +89,12 @@ behaviour:
   scan_all_classes: true          # addition A: every visible object (80 COCO classes but detector.exclude in
                                   #   configs/default.yaml, and person: drawn by the fall lane)
   show_boxes: true                # labelled boxes on the live view (at most overlay.max_object_labels)
-  open_vocab_scan: false          # Step 10, optional: YOLO-World for objects COCO lacks (keys, wallet, cutting
-                                  #   board, pan, pot, vegetables: detector.open_vocab.live_classes, default.yaml);
-                                  #   best-effort (N1); needs the CLIP package and about 25-50 MB of weights once
-  open_vocab_interval_s: 6        # at most every 6 s: much slower than the COCO scan on this CPU
-  open_vocab_conf: 0.2
+  open_vocab_scan: true           # extra objects the 80 COCO classes lack (a pen, pencil, keys, glasses, pan,
+                                  #   pot, cutting board...): YOLOE prompt-free, 4,585 names, bundled in models/
+                                  #   (detector.open_vocab.live_model in default.yaml); no "wallet" in its list
+  open_vocab_interval_s: 4        # at most every 4 s, behind the same fall gate as the COCO scan
+  open_vocab_imgsz: 416           # about 0.23 s per scan on this laptop (2 threads)
+  open_vocab_conf: 0.3
   # scan_imgsz: set by performance.profile (uncomment to override)
   scan_conf: 0.35
   scan_classes: [cell phone, laptop, keyboard, mouse, book]   # used when scan_all_classes is false

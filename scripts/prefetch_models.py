@@ -1,4 +1,5 @@
-"""Download the detector, pose (yolov8n-pose) and hand-landmark weights into models/ (used at Docker build time).
+"""Download the detector, pose (yolov8n-pose), extra-object (YOLOE prompt-free) and hand-landmark weights
+into models/ (used at build time; the installed app never downloads).
 
 python scripts/prefetch_models.py [--vlm]     # --vlm also caches the local SmolVLM weights
 """
@@ -26,6 +27,11 @@ def main() -> int:
         print("detector:", _ensure_weights(cfg.detector.model, cfg.path(cfg.detector.weights_dir)))
     except Exception as exc:
         print("detector weights failed:", exc)
+        ok = False
+    try:
+        print("extra objects:", _ensure_weights(cfg.detector.open_vocab.live_model, cfg.path(cfg.detector.weights_dir)))
+    except Exception as exc:
+        print("extra-object weights failed:", exc)
         ok = False
     try:
         print("pose:", _ensure_weights(cfg.pose.model, cfg.path(cfg.detector.weights_dir)))

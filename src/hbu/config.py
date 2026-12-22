@@ -63,7 +63,9 @@ class OpenVocabCfg(_Section):
     enabled: bool = False
     model: str = "yolov8s-worldv2.pt"
     classes: list[str] = Field(default_factory=list)  # offline videos, when enabled (replaces the COCO detector)
-    live_classes: list[str] = Field(default_factory=list)  # the live YOLO-World scan (objects COCO lacks)
+    live_classes: list[str] = Field(default_factory=list)  # a YOLO-World live model's class list
+    live_model: str = "yoloe-11s-seg-pf.pt"  # live and photo extra objects (YOLOE prompt-free: 4,585 names)
+    live_ignore: list[str] = Field(default_factory=list)  # body, clothing and room tags left out
 
 
 class DetectorCfg(_Section):

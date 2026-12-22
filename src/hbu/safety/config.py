@@ -168,9 +168,10 @@ class BehaviourCfg(_S):
     scan_interval_s: float = 3.0  # object scan at most this often (real time)
     scan_all_classes: bool = False  # addition A: every class but detector.exclude and person (else scan_classes)
     show_boxes: bool = True  # labelled boxes of the scanned objects on the live view
-    open_vocab_scan: bool = False  # Step 10: YOLO-World scan for detector.open_vocab.classes (keys, wallet...)
-    open_vocab_interval_s: float = 6.0  # slower than the COCO scan (much heavier on a CPU)
-    open_vocab_conf: float = 0.2
+    open_vocab_scan: bool = True  # extra objects COCO lacks (a pen, keys, a pan): detector.open_vocab.live_model
+    open_vocab_interval_s: float = 4.0  # slower than the COCO scan (heavier on a CPU)
+    open_vocab_imgsz: int = 416  # larger than the COCO scan: small things such as a pen or a phone
+    open_vocab_conf: float = 0.3
     scan_imgsz: int = 320
     scan_conf: float = 0.35
     scan_classes: list[str] = Field(default_factory=lambda: ["cell phone", "laptop", "keyboard", "mouse", "book"])

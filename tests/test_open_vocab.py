@@ -4,13 +4,16 @@ class list, boxes merged with the COCO scan, and a missing model reported withou
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import numpy as np
+import pytest
 
 from hbu.alerts import MockPlayer, MockSink
 from hbu.live.behaviour import ObjectScanner, SeenObject
 from hbu.live.camera import FakeCamera
 from hbu.live.monitor import LiveMonitor
+from hbu.perception.open_vocab import OpenVocabDetector, merge_objects
 from hbu.pose.estimator import MockPoseEstimator
 from hbu.safety.config import load_safety_config
 from hbu.schemas import BBox
@@ -25,15 +28,18 @@ def make(cfg, tmp_path, clock=None, **behaviour):
                        speak=lambda _: None, **kw)  # fmt: skip
 
 
-def test_off_by_default_and_lists_objects_coco_lacks(cfg, tmp_path):
+def test_on_by_default_with_the_bundled_yoloe_model(cfg, tmp_path):
     m = make(cfg, tmp_path)
-    assert not m.scfg.behaviour.open_vocab_scan and not cfg.detector.open_vocab.enabled
-    assert {"keys", "wallet", "cutting board", "pan", "pot"} <= set(cfg.detector.open_vocab.live_classes)
-    m.start(FakeCamera([], live=True))
+    ov = cfg.detector.open_vocab
+    assert m.scfg.behaviour.open_vocab_scan and ov.live_model == "yoloe-11s-seg-pf.pt"
+    assert {"person", "hand", "wall"} <= set(ov.live_ignore)  # the pose draws people; no room tags
+    m.close()
+    off = make(cfg, tmp_path, open_vocab_scan=False)
+    off.start(FakeCamera([], live=True))
     try:
-        assert m._ov_scanner is None and not m.behaviour_status()["open_vocab_scan"]["running"]
+        assert off._ov_scanner is None and not off.behaviour_status()["open_vocab_scan"]["running"]
     finally:
-        m.close()
+        off.close()
 
 
 def test_switched_on_it_runs_slower_and_stops_with_the_monitor(cfg, tmp_path):
@@ -41,7 +47,7 @@ def test_switched_on_it_runs_slower_and_stops_with_the_monitor(cfg, tmp_path):
     m.start(FakeCamera([], live=True))
     try:
         ov = m._ov_scanner
-        assert ov is not None and ov.open_vocab and ov.interval_s == 6.0 > m._scanner.interval_s
+        assert ov is not None and ov.open_vocab and ov.interval_s == 4.0 > m._scanner.interval_s
         assert m.behaviour_status()["open_vocab_scan"]["running"]
     finally:
         m.stop()
@@ -57,7 +63,7 @@ def test_its_boxes_join_the_live_view_while_fresh(cfg, tmp_path):
     m._scan_result(1.0, [cup])
     m._extra_result(1.0, [keys])
     assert {o.label for o in m.live_boxes()} == {"cup", "keys"}
-    clock["t"] += 10  # COCO boxes (3 s scan) are stale, YOLO-World boxes (6 s scan) still fresh
+    clock["t"] += 8  # COCO boxes (3 s scan) are stale, extra-object boxes (4 s scan) still fresh
     assert [o.label for o in m.live_boxes()] == ["keys"]
     assert any(o.label == "keys" for o in m.behaviour.objects)
     m.close()
@@ -79,3 +85,37 @@ def test_a_missing_model_is_reported_not_raised(cfg, tmp_path):
         assert sc.error and "YOLO-World" in sc.error
     finally:
         sc.stop()
+
+
+def test_merge_drops_double_boxes():
+    cup = SeenObject("cup", 0.8, BBox(0, 0, 40, 40), 0.0)
+    mug = SeenObject("mug", 0.5, BBox(2, 1, 41, 40), 0.0)  # the same thing seen by the extra model
+    pen = SeenObject("pen", 0.6, BBox(100, 100, 110, 160), 0.0)
+    assert [o.label for o in merge_objects([cup], [mug, pen])] == ["cup", "pen"]
+
+
+def test_extra_detector_leaves_out_body_and_room_tags(cfg):
+    import torch
+
+    class Boxes:
+        xyxy = torch.tensor([[10.0, 10, 20, 60], [0, 0, 300, 400], [50, 50, 90, 70]])
+        cls = torch.tensor([0.0, 1, 2])
+        conf = torch.tensor([0.7, 0.9, 0.5])
+
+    class Result:
+        boxes, names = Boxes(), {0: "pen", 1: "person", 2: "phone"}
+
+    det = OpenVocabDetector(cfg)
+    det._model = type("M", (), {"predict": lambda self, *a, **k: [Result()]})()
+    assert det.prompt_free and det.available()  # the weights are bundled in models/
+    assert [o.label for o in det.detect(np.zeros((8, 8, 3), np.uint8))] == ["pen", "phone"]
+
+
+@pytest.mark.slow
+def test_real_yoloe_finds_objects_offline(cfg):
+    import cv2
+    import ultralytics
+
+    img = cv2.imread(str(Path(ultralytics.__file__).parent / "assets" / "bus.jpg"))
+    labels = {o.label for o in OpenVocabDetector(cfg).detect(img)}
+    assert "bus" in labels and "person" not in labels

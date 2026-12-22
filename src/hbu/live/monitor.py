@@ -362,12 +362,8 @@ class LiveMonitor:
             return
         from hbu.perception.relations import relations
 
-        b, now = self.scfg.behaviour, self.clock()
-        objs = []
-        for (at, seen), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
-            if now - at <= max(2.0, 2.5 * every):
-                objs += seen
-        self.relations = self.relation_tracker.update(relations(objs, self.cfg.relations), now)
+        now = self.clock()
+        self.relations = self.relation_tracker.update(relations(self._fresh_objects(), self.cfg.relations), now)
         self.finder.update(self.relations, now)
 
     def assist(self, text: str, kind: str = "assist", speak: bool = True) -> None:
@@ -450,16 +446,20 @@ class LiveMonitor:
         )
         return self._scan_open
 
-    def live_boxes(self) -> list[SeenObject]:
-        """Objects of the latest scan while still fresh (two scan periods, at least 2 s)."""
-        if not self.scfg.behaviour.show_boxes:
-            return []
+    def _fresh_objects(self) -> list[SeenObject]:
+        """Objects of the latest scans while still fresh (2.5 scan periods, at least 2 s); an extra-object
+        box overlapping a COCO box is dropped (no double boxes)."""
+        from hbu.perception.open_vocab import merge_objects
+
         b, now = self.scfg.behaviour, self.clock()
-        out = []
+        parts = []
         for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
-            if now - at <= max(2.0, 2.5 * every):
-                out += objs
-        return out
+            parts.append(objs if now - at <= max(2.0, 2.5 * every) else [])
+        return merge_objects(parts[0], parts[1])
+
+    def live_boxes(self) -> list[SeenObject]:
+        """The labelled boxes for the live view (behaviour.show_boxes)."""
+        return self._fresh_objects() if self.scfg.behaviour.show_boxes else []
 
     def start_task(self, routine: str, pipeline_factory: Any = None, threaded: bool = True) -> dict[str, Any]:
         """``routine`` = a routine id, or ``""`` for continuous analysis without a routine (C1)."""
