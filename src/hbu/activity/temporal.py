@@ -64,7 +64,9 @@ class TemporalFusion:
         for label in self.labels:
             r = rule_scores.get(label, 0.0)
             c = clf.get(label, 0.0) if clf else 0.0
-            if use_rules and use_clf:
+            if use_rules and use_clf and label not in clf:
+                out[label] = r  # an activity the classifier was never trained on: the rules alone decide
+            elif use_rules and use_clf:
                 out[label] = self.rule_weight * r + (1 - self.rule_weight) * c
             elif use_clf:
                 out[label] = c

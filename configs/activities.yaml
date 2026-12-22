@@ -129,6 +129,53 @@ activities:
       - {feature: "hand_speed_mean", op: ">=", value: 0.004, weight: 0.2, evidence: "hand moving"}
       - {feature: "hand_periodicity", op: "<=", value: 0.35, weight: 0.15, evidence: "no repetitive motion"}
 
+  # Food preparation (Step 15, requirement 7). PROPOSED definitions, to be approved by the owner (Q5):
+  # docs/ACTIVITY_DEFINITIONS.md. Rule-based (the trained classifier does not know them); checked on a
+  # SYNTHETIC cooking scene only. Pan, pot and cutting board need the optional YOLO-World detector.
+  cutting:
+    description: Cutting food with a knife on a board or the table.
+    phrase: "You are cutting the {object}."
+    phrase_generic: "You are cutting something."
+    summary: "cutting the {object}"
+    summary_generic: "cutting"
+    objects: [knife, food, board]
+    main_object: food
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:knife", op: ">=", value: 0.6, weight: 0.35, required: true, evidence: "holding the knife"}
+      - {features: ["near:knife|food", "near:knife|board", "above:knife|board", "near:knife|table"], agg: max, op: ">=", value: 0.5, weight: 0.3, required: true, evidence: "knife over the food or the board"}
+      - {feature: "hand_periodicity", op: ">=", value: 0.35, weight: 0.25, evidence: "repeated cutting strokes"}
+      - {feature: "hand_vertical", op: "<=", value: 0.05, weight: 0.1, evidence: "up-and-down strokes"}
+
+  mixing:
+    description: Mixing in a bowl with a spoon (circular movements).
+    phrase: "You are mixing in the bowl."
+    phrase_generic: "You are mixing."
+    summary: "mixing in the bowl"
+    summary_generic: "mixing"
+    objects: [spoon, container]
+    main_object: container
+    min_duration_s: 1.0
+    cues:
+      - {feature: "hold:spoon", op: ">=", value: 0.6, weight: 0.3, required: true, evidence: "holding the spoon"}
+      - {feature: "in:spoon|container", op: ">=", value: 0.5, weight: 0.35, required: true, evidence: "spoon in the bowl"}
+      - {feature: "hand_periodicity", op: ">=", value: 0.35, weight: 0.2, evidence: "circular mixing movement"}
+      - {feature: "hand_circularity", op: ">=", value: 0.3, weight: 0.15, evidence: "round movement"}
+
+  cooking:
+    description: Cooking at a pan or pot (stirring or turning food in it).
+    phrase: "You are cooking."
+    phrase_generic: "You are cooking."
+    summary: "cooking"
+    summary_generic: "cooking"
+    objects: [spoon, cookware]
+    main_object: cookware
+    min_duration_s: 1.0
+    cues:
+      - {features: ["in:spoon|cookware", "hold:cookware"], agg: max, op: ">=", value: 0.5, weight: 0.5, required: true, evidence: "spoon in the pan or pot, or holding it"}
+      - {feature: "hand_periodicity", op: ">=", value: 0.3, weight: 0.25, evidence: "stirring in the pan"}
+      - {feature: "near:cookware|heat", op: ">=", value: 0.3, weight: 0.25, evidence: "pan on the cooker"}
+
   idle:
     description: No object interaction; hands resting.
     phrase: "Waiting."

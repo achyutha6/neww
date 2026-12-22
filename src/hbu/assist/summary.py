@@ -84,6 +84,8 @@ def summarize(
     task: dict[str, Any] | None = None,
     synthetic: bool = False,
     relations: list[str] | None = None,
+    flow_min_s: float = 2.0,
+    flow_ignore: tuple[str, ...] = (IDLE, UNCLEAR, "picking_up_object", "placing_object"),
 ) -> dict[str, Any]:
     """Returns ``{"text": paragraph, "sequence": [...], "objects": [...], "idle_s", "unclear_s"}``."""
     fps = fps or 15.0
@@ -109,6 +111,16 @@ def summarize(
             sequence[-1][1] += 1
         else:
             sequence.append([p, 1])
+    # activity flow (requirement 7): the main activities in order, e.g. cutting -> mixing -> cooking;
+    # object handling and segments shorter than flow_min_s are left out
+    flow: list[str] = []
+    for e in events:
+        label = e["activity_label"]
+        if label in flow_ignore or secs(e) < flow_min_s:
+            continue
+        name = label.replace("_", " ")
+        if not flow or flow[-1] != name:
+            flow.append(name)
     idle_s = sum(secs(e) for e in events if e["activity_label"] == IDLE)
     unclear = [e for e in events if e["activity_label"] == UNCLEAR]
     unclear_s = sum(secs(e) for e in unclear)
@@ -128,6 +140,8 @@ def summarize(
         if objects
         else strings.get("summary_no_objects")
     )
+    if len(flow) >= 2:
+        parts.append(strings.get("summary_flow", flow=" → ".join(flow)))
     if relations:
         parts.append(strings.get("summary_relations", relations=_join(relations)))
     if idle_s:
@@ -148,6 +162,7 @@ def summarize(
         "sequence": [{"activity": p, "times": n} for p, n in sequence],
         "objects": objects,
         "relations": list(relations or []),
+        "flow": flow,
         "idle_s": round(idle_s, 1),
         "unclear_s": round(unclear_s, 1),
     }

@@ -96,6 +96,11 @@ function Results({ jobId, data }: { jobId: string; data: Json }) {
       {data.video_summary?.text && (
         <Card label="Summary" icon="message">
           <p style={{ margin: 0, lineHeight: 1.6 }}>{data.video_summary.text}</p>
+          {(data.video_summary.flow ?? []).length >= 2 && (
+            <p className="small" style={{ margin: "8px 0 0" }} aria-label="Activity flow">
+              <b>Activity flow:</b> {data.video_summary.flow.join(" → ")}
+            </p>
+          )}
         </Card>
       )}
       <div className="metrics">

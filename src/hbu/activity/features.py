@@ -49,6 +49,8 @@ class FeatureExtractor:
         self.vocab = vocab
         self.objects = vocab.object_names
         self.pairs = [tuple(p) for p in vocab.tracked_pairs]
+        self.rule_pairs = [tuple(p) for p in vocab.rule_pairs]  # rule-only: kept out of feature_names
+        self.groups = dict(vocab.groups)
         self.face_ratio = cfg.perception.face_region_ratio
         self.feature_names = self._names()
 
@@ -90,10 +92,14 @@ class FeatureExtractor:
         for o in ctx.objects:
             by_label.setdefault(o.label, []).append(o)
         near_thr = self.cfg.interaction.object_near_distance
-        for a, b in self.pairs:
+
+        def members(name: str) -> list:
+            return [o for lab in self.vocab.members(name) for o in by_label.get(lab, [])]
+
+        for a, b in [*self.pairs, *self.rule_pairs]:
             near = above = inside = 0.0
-            for oa in by_label.get(a, []):
-                for ob in by_label.get(b, []):
+            for oa in members(a):
+                for ob in members(b):
                     if oa.track_id == ob.track_id:
                         continue
                     if normalized_gap(oa.bbox, ob.bbox, diag) <= near_thr:
@@ -150,6 +156,13 @@ class FeatureExtractor:
         f["hold:any"] = f["rel_any:hold"]
         for key in [k for k in f if k.startswith(("near:", "above:", "in:")) and "|" in k]:
             f[key] = sum(rec.pairs.get(key, 0.0) for rec in records) / n
+        # rule-only features (food preparation, Step 15): pairs and held groups, outside feature_names
+        for a, b in self.rule_pairs:
+            for r in ("near", "above", "in"):
+                key = f"{r}:{a}|{b}"
+                f[key] = sum(rec.pairs.get(key, 0.0) for rec in records) / n
+        for group, labels in self.groups.items():
+            f[f"hold:{group}"] = sum(bool(set(labels) & rec.rel["hold"]) for rec in records) / n
         for o in self.objects:
             f[f"near_face:{o}"] = sum((o in rec.near_face) and (o in rec.rel["hold"]) for rec in records) / n
         f["hand_near_face"] = sum(rec.hand_near_face for rec in records) / n

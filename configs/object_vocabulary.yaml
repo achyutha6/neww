@@ -60,3 +60,18 @@ tracked_pairs:
   - [spoon, container]
   - [container, cup]
   - [jug, cup]
+
+# Food preparation (Step 15, PROPOSED definitions in docs/ACTIVITY_DEFINITIONS.md). Rule-only pair features:
+# used by the activity rules, never by the trained classifier (its inputs stay unchanged). A group name
+# stands for several detector labels (COCO food classes; pan, pot and cutting board need YOLO-World).
+groups:
+  food: [carrot, broccoli, apple, orange, banana, sandwich, cake, pizza, vegetables, vegetable, onion, tomato]
+  board: [cutting board, chopping board, plate]
+  cookware: [pan, pot, frying pan, saucepan, wok]
+  heat: [oven, microwave, stove, hob]
+rule_pairs:
+  - [knife, food]
+  - [knife, board]
+  - [knife, table]
+  - [spoon, cookware]
+  - [cookware, heat]

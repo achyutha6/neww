@@ -15,6 +15,8 @@ class ObjectVocabulary:
     passthrough_unknown: bool = True
     non_interactive: set[str] = field(default_factory=set)
     tracked_pairs: list[tuple[str, str]] = field(default_factory=list)
+    rule_pairs: list[tuple[str, str]] = field(default_factory=list)  # rule-only pair features (not the classifier)
+    groups: dict[str, list[str]] = field(default_factory=dict)  # a name standing for several labels (e.g. food)
     _reverse: dict[str, str] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
@@ -30,14 +32,21 @@ class ObjectVocabulary:
             passthrough_unknown=bool(data.get("passthrough_unknown", True)),
             non_interactive=set(data.get("non_interactive", [])),
             tracked_pairs=[tuple(p) for p in data.get("tracked_pairs", [])],
+            rule_pairs=[tuple(p) for p in data.get("rule_pairs", [])],
+            groups={k: [str(v).lower() for v in vs] for k, vs in (data.get("groups") or {}).items()},
         )
+
+    def members(self, name: str) -> set[str]:
+        """Labels standing for ``name``: the group's labels, or the name itself."""
+        return set(self.groups.get(name, [name]))
 
     def with_overrides(self, overrides: dict[str, str]) -> ObjectVocabulary:
         """A copy where some detector labels map elsewhere (e.g. ``bottle -> pill_bottle``)."""
         unknown = sorted(set(overrides.values()) - set(self.canonical))
         if unknown:
             raise ValueError(f"object_overrides name unknown canonical objects: {unknown}")
-        out = ObjectVocabulary(self.canonical, self.passthrough_unknown, set(self.non_interactive), self.tracked_pairs)
+        out = ObjectVocabulary(self.canonical, self.passthrough_unknown, set(self.non_interactive), self.tracked_pairs,
+                               self.rule_pairs, dict(self.groups))  # fmt: skip
         out._reverse.update({raw.lower(): name for raw, name in overrides.items()})
         return out
 

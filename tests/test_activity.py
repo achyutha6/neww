@@ -22,7 +22,7 @@ def engine(cfg):
     return RuleEngine(spec["activities"], 20 / 15)
 
 
-def test_activity_vocabulary_matches_tea_medicine_and_brush_scenarios(engine):
+def test_activity_vocabulary_matches_tea_medicine_brush_and_cooking_scenarios(engine):
     assert set(engine.labels) == {
         "pouring",
         "adding_ingredient",
@@ -33,6 +33,9 @@ def test_activity_vocabulary_matches_tea_medicine_and_brush_scenarios(engine):
         "idle",
         "taking_pill",
         "brushing_teeth",
+        "cutting",  # Step 15, PROPOSED food-preparation definitions
+        "mixing",
+        "cooking",
     }
     from hbu.synthetic import SCENARIOS, generate_scenario
 
