@@ -57,3 +57,8 @@ def test_live_status_and_description_list_objects_around(cfg, tmp_path):
     assert [i["label"] for i in st["around"]] == ["cell phone", "chair"]
     assert st["description"] == "You are standing. Around you: a cell phone in your hand and a chair."
     m.close()
+
+
+def test_furniture_is_never_in_the_hand():
+    part_of_chair = obj("chair", (310, 245, 360, 300))  # small in view, right at the wrist
+    assert objects_around(person(), [part_of_chair])[0]["where"] == "near"

@@ -12,6 +12,12 @@ import numpy as np
 from hbu.pose.keypoints import L_WRIST, R_WRIST
 from hbu.schemas import BBox, PersonState
 
+NEVER_HELD = {  # furniture and fittings: never "in the hand", even when only a small part is in view
+    "chair", "computer chair", "office chair", "armchair", "stool", "table", "dining table", "desk", "couch", "sofa",
+    "bed", "bench", "shelf", "bookshelf", "cabinet", "tv cabinet", "drawer", "door", "window", "curtain", "blind",
+    "fridge", "oven", "stove", "sink", "microwave", "tv", "monitor", "wheelchair", "ironing board",
+}
+
 
 def box_gap(a: BBox, b: BBox) -> float:
     """Shortest distance between two boxes in pixels (0 when they overlap)."""
@@ -53,7 +59,7 @@ def objects_around(
         dist = box_gap(person.bbox, o.bbox) / size
         if dist > max_distance:
             continue
-        held = in_hand(o.bbox, person.pose, size, min_conf)
+        held = label not in NEVER_HELD and in_hand(o.bbox, person.pose, size, min_conf)
         where = "in the hand" if held else f"on the {on[label]}" if label in on else "near"
         item = {"label": label, "where": where, "distance": round(dist, 2)}
         if label not in seen or (held, -dist) > (seen[label]["where"] == "in the hand", -seen[label]["distance"]):
