@@ -676,7 +676,7 @@ def write_report(r: dict[str, Any], path: Path) -> None:
     t = r["task"]
     L += [
         "",
-        "## D. Tea task tracking (SYNTHETIC)",
+        "## D. Tea task tracking (SYNTHETIC) (routine, dormant in the app since Q3)",
         "",
         "| variant | sessions | GT steps | step detection | mean delay s | median abs delay s | false completions | issue detected | runs with false issue |",
         "|---|---|---|---|---|---|---|---|---|",
@@ -715,7 +715,7 @@ def write_report(r: dict[str, Any], path: Path) -> None:
     md = r["medicine"]
     L += [
         "",
-        "## G. Take-medicine routine (SYNTHETIC, reported separately)",
+        "## G. Take-medicine routine (SYNTHETIC, reported separately) (routine, dormant in the app since Q3)",
         "",
         f"Routine `{MEDICINE_TASK}`: pour water -> take one pill -> drink. Test seeds: {md['test_seeds']}, "
         f"variants: {', '.join(md['variants'])}. The simulated jug and pill bottle carry COCO labels "
@@ -951,7 +951,7 @@ def extra_markdown(r: dict[str, Any]) -> list[str]:
     L: list[str] = []
     b = r.get("brush")
     if b:
-        L += ["## I. Brush-teeth routine (SYNTHETIC)", "", f"Test seeds {b['test_seeds']}, variants {', '.join(b['variants'])}.", "",
+        L += ["## I. Brush-teeth routine (SYNTHETIC) (routine, dormant in the app since Q3)", "", f"Test seeds {b['test_seeds']}, variants {', '.join(b['variants'])}.", "",
               "| mode | frames | accuracy | macro-F1 |", "|---|---|---|---|"]  # fmt: skip
         for m, d in b["activity"].items():
             L.append(f"| {m} | {d['frames']} | {fmt(d['accuracy'])} | {fmt(d['macro_f1'])} |")
@@ -997,14 +997,54 @@ def extra_markdown(r: dict[str, Any]) -> list[str]:
         L += ["## K. Live pipeline frame rate", "", f"Not measured: {lm['skipped']}", ""]
     ls = r.get("lane_settings")
     if ls:
-        L += ["## L. Live task-lane settings (SYNTHETIC)", "",
+        L += ["## L. Live task-lane settings (SYNTHETIC) (routine, dormant in the app since Q3)", "",
               f"Sessions with every step and the expected issue detected (seeds {ls['seeds']}). "
               "The simulation only withholds detections and hand landmarks between the intervals; it does not "
               "model detector errors.", "", "| setting | tea | medicine | brush teeth |", "|---|---|---|---|"]  # fmt: skip
         for name, row in ls["correct_by_setting"].items():
             L.append(f"| {name} | {row['tea']} | {row['medicine']} | {row['brush']} |")
         L.append("")
+    ck = r.get("cooking")
+    if ck:
+        L += ["## M. Food preparation (SYNTHETIC cooking scene, PROPOSED definitions, Step 15)", "",
+              f"Seeds {ck['seeds']}, randomized layout and timing. Per-frame accuracy against the scripted labels and "
+              "whether the activity flow came out in the scripted order. Rules only (the trained classifier does not "
+              "know these activities); not real video.", "",
+              "| seed | frame accuracy | flow found | flow in order |", "|---|---|---|---|"]  # fmt: skip
+        for row in ck["runs"]:
+            L.append(f"| {row['seed']} | {row['accuracy']} | {' -> '.join(row['flow'])} | {row['in_order']} |")
+        L += ["", f"Recall per activity: {ck['recall']}", ""]
     return L
+
+
+def exp_cooking(cfg: Config, quick: bool) -> dict[str, Any]:
+    """M. The SYNTHETIC cooking scene (Step 15): per-frame accuracy and the activity flow."""
+    from hbu.factory import build_pipeline
+    from hbu.synthetic.cooking_scenario import FLOW, generate_cooking_scenario
+
+    seeds = list(range(100, 102 if quick else 105))
+    runs, hit, tot = [], Counter(), Counter()
+    for seed in seeds:
+        sc = generate_cooking_scenario(seed=seed, randomize=True)
+        pipe = build_pipeline(cfg, scenario=sc, annotate=False)
+        pipe.start(None, None)
+        for f in sc.frames:
+            pipe.process_frame(None, f.frame_idx, f.timestamp, (sc.width, sc.height))
+        events = pipe.finish()["activity_events"]
+        pred = ["idle"] * len(sc.frames)
+        for e in events:
+            for i in range(e["start_frame"], min(len(pred), e["end_frame"] + 1)):
+                pred[i] = e["activity_label"]
+        gt = [f.activity for f in sc.frames]
+        for g, p_ in zip(gt, pred, strict=True):
+            if g in FLOW:
+                tot[g] += 1
+                hit[g] += g == p_
+        found = [e["activity_label"] for e in events if e["activity_label"] in FLOW]
+        flow = [x for i, x in enumerate(found) if i == 0 or found[i - 1] != x]
+        acc = sum(g == p_ for g, p_ in zip(gt, pred, strict=True)) / len(gt)
+        runs.append({"seed": seed, "accuracy": round(acc, 3), "flow": flow, "in_order": flow == FLOW})
+    return {"seeds": seeds, "runs": runs, "recall": {k: round(hit[k] / tot[k], 3) for k in FLOW if tot[k]}}
 
 
 def exp_falls(cfg: Config, quick: bool) -> dict[str, Any]:
@@ -1099,6 +1139,8 @@ def main() -> None:
     results["frame_rate"] = exp_frame_rate(cfg, args.quick)
     print("L. live task-lane settings ...")
     results["lane_settings"] = exp_lane_settings(cfg, args.quick)
+    print("M. food preparation (SYNTHETIC) ...")
+    results["cooking"] = exp_cooking(cfg, args.quick)
     if not args.no_live:
         print("K. live pipeline frame rate (real models, this PC) ...")
         results["live_merge"] = exp_live_merge(args.live_seconds, cached=args.live_cached)

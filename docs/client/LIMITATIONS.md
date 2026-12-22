@@ -73,3 +73,19 @@ emergency call button, or a professional alarm service.
   been measured; test it in your home with the ACCEPTANCE_TEST checklist.
 - The default timers (10/30/60 s) are a compromise between fast help and false alarms; shorter
   timers give more false alarms.
+
+## Added in December 2026 (objects, relations, finding things, photos, food preparation)
+
+- **Objects:** the standard detector knows 80 everyday object types. Keys, wallets, pans, pots and
+  cutting boards are not among them: they need the optional extra-object detector (not installed by
+  default, needs a one-time download) and even then are best effort. On the test webcam no phone or
+  cup was detected in three test runs; the reason is not known (light, distance or angle are likely).
+- **Where things are:** worked out from the picture only (no depth): "on the table" can really be "in
+  front of the table". Unsure places are not said; HBU says "I can't find ..." instead.
+- **Searching and food preparation (cutting, mixing, cooking):** the rules are proposals awaiting your
+  approval and were checked only on simulated scenes, not on real people or real kitchens.
+- **Reaching:** checked on simulated skeletons only.
+- **Speed:** on a slow laptop the object boxes and descriptions pause to keep the fall monitor fast.
+  The speed profiles "balanced" and "high" need a faster computer and were not measured.
+- **Photos:** the posture in a photo is a still-image estimate; movements (walking, falling) cannot be
+  seen in a photo and are not claimed.

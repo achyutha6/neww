@@ -30,31 +30,44 @@ If the person is still on the floor 2 minutes after a cancel, the monitor checks
 
 ## The dashboard (Live monitor tab)
 
-- **Left:** the camera picture with your skeleton and a label such as `#0 MONITORING | sitting`; a
-  blue chip shows what your hands are doing with an object (for example "holding cup"). Below it, the
-  next spoken instruction of a running routine, and a strip with the camera state and the speed.
-- **Right:** a large status card whose colour, icon and words follow the state (green MONITORING,
-  blue CHECK-IN, amber POSSIBLE FALL / PRE-ALARM, red ALARM with a very large **I AM OK** button and
-  the countdown, grey NO CAMERA / PAUSED); chips for your body action, hand action and fall state; the
-  task card; the buttons **I am OK** and **Test alarm**; and the event log.
+- **Left:** the camera picture with your skeleton, a label such as `#1 MONITORING | sitting`, and
+  labelled boxes around the objects in view (a cup, a phone, a book...; at most 12, the clearest
+  first). If part of your body is out of view it says so (for example "partly visible: legs not
+  visible") instead of guessing your posture. Under the picture a sentence describes what HBU sees
+  ("You are sitting. I can see a cup and a dining table. The cup is on the dining table.") and small
+  chips show where things are ("cup on table").
+- **Right:** the fall panel. While all is well it is small; during a fall check, a warning, an alarm
+  or while the buzzer sounds it becomes large with a very large **I AM OK** button. Below it: the
+  Behaviour card, **Find my things** and the event log.
+- If the laptop is busy, the object boxes pause by themselves ("Object boxes paused: keeping the fall
+  monitor fast"): the fall monitor always comes first.
 
-## The task assistant: Make tea, Brush teeth, Take medicine
+## Find my things
 
-Choose a routine on the dashboard (or the Routines tab) and press **Start routine**. The
-assistant follows you on the same camera:
+Press **Where are my keys?** (or wallet, phone). HBU says where it last saw the object, for example
+"Your keys are on the table, next to the wallet.", but only when it saw that clearly in the last
+5 minutes; otherwise it says "I can't find your keys." When it recognises that someone is searching
+(reaching, walking about and looking around), it says the places it knows by itself. Keys and wallet
+need the optional extra-object detector (best effort); the phone works without it.
 
-| routine | steps |
-|---|---|
-| Make tea | pour hot water, add tea, add sugar or milk (optional), stir, drink or serve |
-| Brush teeth | pick up the toothbrush, brush, put the toothbrush back |
-| Take medicine | pour a glass of water, take one pill, swallow it with water |
+## Photo and video analysis
 
-The checklist shows done steps with a green check, the current step in bold with a play sign,
-upcoming steps in grey, optional steps marked "(optional)". It tells you what comes next ("Next:
-stir the tea with the spoon"), says when a step was skipped or done out of order, warns if a hot
-kettle is moved fast, and stops you if you take a **second dose** of medicine. Messages are not
-repeated. During a fall check-in or an alarm the task assistant pauses and stays silent.
-Press **Stop routine** when you are done.
+On the **Photo and video** tab you can analyse one photo (people with numbers, skeleton, posture,
+objects, where things are, a short description) or a recorded video (activities, prompts, a summary
+paragraph with the activity flow, for example "cutting → mixing → cooking"). Photos and videos are
+analysed on this PC; photos are not saved, videos only as a text record.
+
+## Spoken or written help
+
+The setting `assist.output` chooses how help is given: `both` (spoken and on screen, default),
+`speech` or `text`. Spoken help is never played during a fall check, a warning or an alarm.
+
+## Routines (Make tea, Brush teeth, Take medicine)
+
+The routine assistant is switched off in the app (it stays in the program and can be switched back on
+by the installer of the system: `tasks.routines_in_app`). The continuous live analysis of hands and
+activities is also off by default, because on a laptop like the test laptop it slowed the fall
+monitor (`tasks.analysis`).
 
 ## Behaviour card, reminders and History
 

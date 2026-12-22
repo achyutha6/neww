@@ -15,9 +15,19 @@ One camera, one CPU laptop, two jobs:
   computer, a break after 30 min on the phone, "Are you OK?" after 30 min without movement (then a note
   on the dashboard). Daily **activity records** (minutes per activity, labels only) feed a
   **History** tab and a "less active than usual" note. Never at night, never during a fall check.
-- **Task assistant.** Step-by-step guidance through **Make tea** (the flagship routine), **Brush
-  teeth** and **Take medicine**: a live checklist, "Next: stir the tea with the spoon", corrections
-  for skipped or out-of-order steps, a hot-kettle warning and a second-dose alert.
+- **Scene understanding (live, photos, videos).** Labelled boxes for every visible object (80 COCO
+  classes, an exclude list, optional YOLO-World for keys, wallet, pan, pot, cutting board), the
+  skeleton with posture (standing, sitting, walking, lying down, bending, waving, **reaching**;
+  "unclear" when the legs are out of view), where things are (**on**, **next to**, **near**), a plain
+  description ("You are sitting. I can see a cup. The cup is on the table."), **Find my things**
+  ("Your keys are on the table, next to the wallet." or "I can't find your keys."), single
+  **photo analysis**, and a **video summary** with the activity flow (for example cutting → mixing →
+  stirring → cooking; PROPOSED definitions in [docs/ACTIVITY_DEFINITIONS.md](docs/ACTIVITY_DEFINITIONS.md)).
+  Speed profiles `low | balanced | high`; help spoken, written or both (`assist.output`).
+- **Task assistant (dormant in the app).** Step-by-step guidance through **Make tea**, **Brush
+  teeth** and **Take medicine** stays in the code and tests (`tasks.routines_in_app` switches it back
+  on); the continuous live analysis of hands and activities is off by default on a laptop like the test
+  laptop (`tasks.analysis`), because it slowed the fall monitor below 4 frames/s.
 
 **The fall alarm always has priority**: task feedback never delays, replaces or mutes a fall
 warning or siren. Everything runs locally and needs no internet.
@@ -33,10 +43,12 @@ warning or siren. Everything runs locally and needs no internet.
 ```
                      ┌─► Fall lane: YOLOv8n-pose → pose features → fall state machine → alarm (voice,
 Webcam ─► capture ───┤   siren, banner) → incidents → JSONL alert log + snapshot; body actions
-(only one reader)    ├─► Behaviour layer: body action + object scan every 3 s (phone, laptop, book) →
-                     │   activity in context → sitting / screen / phone / inactivity time → smart prompts,
+(only one reader)    ├─► Behaviour layer: body action + object scan every 3 s (all objects; paused when the
+                     │   fall lane slows) → boxes, relations, Find my things, description → activity in
+                     │   context → sitting / screen / phone / inactivity time → smart prompts,
                      │   daily records (JSON, labels only) → History tab
-                     └─► Task lane (own thread, paused during any fall check): YOLOv8n + ByteTrack, shared
+                     └─► Analysis / task lane (optional, off by default; own thread, paused during any
+                         fall check or when the fall lane slows): YOLOv8n + ByteTrack, shared
                          pose, MediaPipe hands → hand-object interactions → activities (rules + RandomForest)
                          → VLM check with adaptive prompts (offline mock by default) → task state machine
                          → feedback manager (priority, cooldown, no repeats) → voice / caption / checklist

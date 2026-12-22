@@ -28,3 +28,25 @@ this repository comes from real recordings of the monitored person.
 
 Applications named in the abstract (elderly assistance, healthcare support, workplace, smart
 environments) are possible uses; the system is an assistive aid, **not a medical device**.
+
+## Client requirements (docs/CLIENT_REQUIREMENTS.pdf, plan docs/IMPLEMENTATION_PLAN.md), status 2026-12-22
+
+"SYNTHETIC" = simulated data; nothing below was measured on real recordings unless it says REAL.
+
+| # | Requirement | Implementation (step) | Evidence | Status / limits |
+|---|---|---|---|---|
+| 1 | Detect and identify people (live, images, videos) | IDs live and in videos; single photo analysis `hbu/photo.py`, `POST /analyze/photo` (17) | tests/test_photo.py (fake models + real models on a SYNTHETIC frame) | Done; real photos not tested here |
+| 2 | Detect surrounding objects | All 80 COCO classes + `detector.exclude` (8); live scan every 3 s with labelled boxes (8, 9); optional YOLO-World for keys, wallet, pan, pot, cutting board (10) | tests/test_objects_live.py, tests/test_open_vocab.py | Done; on this webcam no phone/cup was detected in 3 runs (cause unclear); YOLO-World not installed here |
+| 3 | Posture and key points with a skeleton | Skeleton live and in analysed videos (8); smoothing for drawing and actions only (11); partly visible bodies stated (11); model size per profile (9) | tests/test_posture.py; fall timing identical with smoothing (SYNTHETIC) | Done; accuracy on real people not measured |
+| 4 | Hands and interactions | MediaPipe hands + interactions (existing), in the optional live analysis (7) | Evaluations A-E (SYNTHETIC) | Live analysis OFF by default (Step 7b: fall monitor < 4 fps with it on this laptop) |
+| 5 | Walking, sitting, standing, reaching | Body action "reaching" (12) | Body actions SYNTHETIC: reaching recall 1.00, overall 0.986 (hybrid) | Done (SYNTHETIC only) |
+| 6 | Picking up, holding, placing, using | Existing interaction relations | Evaluations A-E (SYNTHETIC) | Done offline; live only with the optional analysis |
+| 7 | Activity flow (cutting -> mixing -> stirring -> cooking) | PROPOSED definitions docs/ACTIVITY_DEFINITIONS.md; rules; flow in summary and Analyze page (15) | SYNTHETIC cooking scene: flow in order; routine accuracy unchanged (0.9401) | Definitions await approval (Q5); no real clip (Q6); pan/pot need YOLO-World |
+| 8 | Say "unclear" | `unclear` fallback, hands not visible, posture with legs out of view (2, 11) | tests; evaluation unclear_rate | Done |
+| 9 | Prompts and assistance | Live description of activity and objects (16); behaviour reminders; spoken object locations (14); `assist.output` speech / text / both (14, 16) | tests/test_assistance.py, tests/test_finder.py | Done |
+| 10 | Text description of a video | Summary paragraph incl. relations and flow (3, 13, 15) | tests/test_summary.py | Done |
+| 11 | Records for 30 days, CSV | `hbu/records.py` (4) | tests/test_records.py | Done; labels and text only, never video |
+| 12 | Speed | Speed profiles low / balanced / high (9); fall-priority gate and thread limit (7b) | Video benchmark `low` (installed HBU running): fall lane 6.45 fps, min 5.0 with the scan | `low` not re-measured on the webcam; Step 8's 1 s scan failed the 4 fps rule there (73 %); balanced / high not measured |
+| A | Every visible object | Steps 8, 10 | as 2 | as 2 |
+| B | Finding objects ("Your keys are on the table, next to the wallet.") | Relations on / next to / near (13); finder, "Where are my ...?" buttons, searching (PROPOSED rule) (14) | tests/test_relations.py, tests/test_finder.py | Keys and wallet need YOLO-World (best-effort, N1); not tested on real scenes |
+| C1-C4 | Changes to the app | No routine choice; live analysis (off by default); compact fall panel and buzzer until I AM OK; History in words; video summary (1, 3, 5, 6, 7) | tests per step | Routines dormant (Q3); N2 buzzer rule to be confirmed |

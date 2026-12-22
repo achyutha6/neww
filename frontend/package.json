@@ -1,7 +1,7 @@
 {
   "name": "hbu-client",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "HBU Assistive Monitor web client (built into src/hbu/app/web and served by the local API)",
   "type": "module",
   "scripts": {
