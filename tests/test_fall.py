@@ -191,6 +191,7 @@ def test_a_person_who_reappears_after_a_fall_keeps_the_episode(fall_cfg):
 # ---------------------------------------------------------------------- hard negatives
 HARD_NEGATIVES = [
     "stumble", "sit_chair", "sit_quick", "lie_down", "bend_pick_up", "kneel", "leave_upright", "wave", "walk",
+    "reach",
 ]  # fmt: skip
 
 

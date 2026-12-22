@@ -182,6 +182,14 @@ class SkeletonScript:
             self._emit(replace(base, arm=up, forearm=fore), label)
         return self
 
+    def reach(self, seconds: float, label: str, angle: float = 90.0) -> SkeletonScript:
+        """Reach: the right arm moves out straight (upper arm and forearm at ``angle``: 90 = sideways at
+        shoulder height, 30 = up to a shelf), stays still for ``seconds`` and returns."""
+        base = self.pose
+        out = replace(base, arm=(base.arm[0], angle), forearm=(base.forearm[0], angle))
+        self.to(out, 0.6, "reaching").hold(seconds, label).to(base, 0.6, "reaching")
+        return self
+
     def absent(self, seconds: float) -> SkeletonScript:
         for _ in range(self._steps(seconds)):
             self._emit(None, "absent")
@@ -248,6 +256,9 @@ def scenario(name: str, fps: float = 15.0, seed: int = 0) -> list[SkeletonFrame]
             s.to("bend", 1.0, "bending").hold(1.5, "bend").to("stand", 1.0, "standing").hold(2, "stand")
     elif name == "kneel":
         s.hold(3, "stand").to("kneel", 1.0, "kneeling").hold(30, "kneel").to("stand", 1.0, "standing").hold(3, "stand")
+    elif name == "reach":
+        s.hold(2, "stand").reach(2, "reach", angle=30).hold(2, "stand").reach(2, "reach", angle=90).hold(2, "stand")
+        s.to("sit_chair", 1.5, "sitting").hold(2, "sit").reach(2, "reach", angle=100).hold(2, "sit")
     elif name == "leave_upright":
         s.hold(3, "stand").shift(450, 3, "walking").absent(30)
     else:
@@ -267,6 +278,7 @@ SCENARIOS: dict[str, str] = {
     "sit_quick": "no alarm (sits down fast)",
     "wave": "no alarm (body action: waving, standing and sitting)",
     "walk": "no alarm (body action: walking)",
+    "reach": "no alarm (body action: reaching, standing and sitting)",
     "fall_failed_rises": "alarm; brief rises do not reset the countdown",
     "fall_clutch_hip": "indicator: hand held to the hip",
     "fall_crawl": "indicator: crawling",

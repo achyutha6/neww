@@ -22,10 +22,12 @@ import numpy as np
 
 from hbu.pose.features import FeatureSettings, PoseFeatures, PoseFeatureTracker
 from hbu.pose.keypoints import (
+    L_ELBOW,
     L_HIP,
     L_KNEE,
     L_SHOULDER,
     L_WRIST,
+    R_ELBOW,
     R_HIP,
     R_KNEE,
     R_SHOULDER,
@@ -35,17 +37,18 @@ from hbu.pose.keypoints import (
 from hbu.schemas import ActivityEvent, PersonState
 
 LEG_ACTIONS = ("standing", "sitting", "walking")  # need the hips and knees in view
-BODY_ACTIONS = ["standing", "sitting", "walking", "lying_down", "waving", "bending", "falling"]
+BODY_ACTIONS = ["standing", "sitting", "walking", "lying_down", "waving", "bending", "falling", "reaching"]
 FEATURES = [
     "torso_deg", "centre_drop", "window_drop", "drop_speed", "motion", "horizontal_speed",
-    "thigh_vertical", "wrist_raise", "wrist_swing", "aspect",
+    "thigh_vertical", "wrist_raise", "wrist_swing", "aspect", "arm_reach",
 ]  # fmt: skip
 
 # scripted SYNTHETIC skeleton labels -> body action (None = transition, not scored)
 SKELETON_LABELS = {
     "stand": "standing", "standing": None, "walking": "walking", "sitting": None, "sit": "sitting",
     "lie": "lying_down", "lying down": None, "sitting down": None, "falling": "falling", "bending": "bending",
-    "bend": "bending", "wave": "waving", "rising": None, "crawl": None, "stumble": None, "kneeling": None,
+    "bend": "bending", "wave": "waving", "reach": "reaching", "reaching": None,
+    "rising": None, "crawl": None, "stumble": None, "kneeling": None,
     "kneel": None, "absent": None,
 }  # fmt: skip
 
@@ -100,6 +103,17 @@ class ActionFeatureExtractor:
         if raise_ <= 0.05:
             self.wrists.clear()
         swing = float(np.std([x for _, x in self.wrists])) if len(self.wrists) >= 3 else 0.0
+        # reaching: a straight arm pointing out or up (not hanging down), wrist far from the shoulder
+        reach = 0.0
+        for shoulder, elbow, wrist in ((L_SHOULDER, L_ELBOW, L_WRIST), (R_SHOULDER, R_ELBOW, R_WRIST)):
+            sh, el, wr = _point(k, shoulder, mc), _point(k, elbow, mc), _point(k, wrist, mc)
+            if sh is None or el is None or wr is None:
+                continue
+            v = wr - sh
+            span = float(np.linalg.norm(el - sh) + np.linalg.norm(wr - el))
+            straight = float(np.linalg.norm(v)) / max(span, 1.0)
+            if straight >= 0.9 and v[1] < 0.5 * np.linalg.norm(v):  # more than 60 degrees from hanging down
+                reach = max(reach, float(np.linalg.norm(v)) / size)
         w = float(np.ptp(vis[:, 0])) if len(vis) else 0.0
         h = float(np.ptp(vis[:, 1])) if len(vis) else 1.0
         feats = {
@@ -113,6 +127,7 @@ class ActionFeatureExtractor:
             "wrist_raise": raise_,
             "wrist_swing": swing,
             "aspect": w / max(h, 1.0),
+            "arm_reach": reach,
         }
         return f, feats
 
@@ -127,6 +142,8 @@ def rule_action(x: dict[str, float]) -> tuple[str, float]:
         return "lying_down", 0.85
     if x["torso_deg"] >= 45:
         return "bending", 0.7
+    if x.get("arm_reach", 0.0) >= 0.3 and x["wrist_swing"] < 0.02:
+        return "reaching", 0.7
     if x["thigh_vertical"] < 0.6:
         return "sitting", 0.75
     if x["horizontal_speed"] >= 0.15:
