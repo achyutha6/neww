@@ -179,6 +179,7 @@ class Pipeline:
             specs,
             Strings(cfg.path(cfg.assist.strings_dir), cfg.assist.language),
             objects=tally.steady(fps, cfg.assist.summary_min_object_s),
+            relations=tally.steady_relations(fps, cfg.assist.summary_min_object_s),
             task=extra.get("task"),
             synthetic=synthetic,
         )
@@ -208,7 +209,7 @@ class Pipeline:
 
         writer = VideoWriter(run_dir / "annotated.mp4", out_fps) if save_video else None
         frame_log: list[dict[str, Any]] = []
-        tally = ObjectTally()
+        tally = ObjectTally(relations=cfg.relations)
         self.start(source, run_dir)
         n = 0
         perception_source = "real"

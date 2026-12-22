@@ -22,12 +22,25 @@ DONE = ("done", "done_late")
 class ObjectTally:
     """Counts, per frame, the objects in view under the name the detection supports."""
 
-    def __init__(self, ignore: tuple[str, ...] = ("person",)) -> None:
+    def __init__(self, ignore: tuple[str, ...] = ("person",), relations: Any = None) -> None:
         self.ignore = set(ignore)
         self.frames: Counter[str] = Counter()
+        self.rel_frames: Counter[str] = Counter()  # frames each reported relation held (addition B)
+        self.rel_cfg = relations if relations is not None and relations.enabled else None
+        self._rel_tracker = None
+        if self.rel_cfg is not None:
+            from hbu.perception.relations import RelationTracker
+
+            self._rel_tracker = RelationTracker(self.rel_cfg)
 
     def add(self, ctx: FrameContext) -> None:
         names = set()
+        if self._rel_tracker is not None:
+            from hbu.perception.relations import relations
+
+            seen = [o for o in ctx.objects if not o.ghost]
+            held = self._rel_tracker.update(relations(seen, self.rel_cfg), ctx.timestamp)
+            self.rel_frames.update({r.text for r in held})
         for o in ctx.objects:
             if o.ghost:
                 continue
@@ -41,6 +54,12 @@ class ObjectTally:
         """Objects seen for at least ``min_s`` seconds in total, most seen first (ties by name)."""
         need = max(1, round(min_s * fps))
         return [n for n, c in sorted(self.frames.items(), key=lambda kv: (-kv[1], kv[0])) if c >= need]
+
+    def steady_relations(self, fps: float, min_s: float, limit: int = 6) -> list[str]:
+        """Relations that held for at least ``min_s`` seconds in total, longest first."""
+        need = max(1, round(min_s * fps))
+        ranked = sorted(self.rel_frames.items(), key=lambda kv: (-kv[1], kv[0]))
+        return [n for n, c in ranked if c >= need][:limit]
 
 
 def fmt_duration(seconds: float) -> str:
@@ -64,6 +83,7 @@ def summarize(
     objects: list[str] | None = None,
     task: dict[str, Any] | None = None,
     synthetic: bool = False,
+    relations: list[str] | None = None,
 ) -> dict[str, Any]:
     """Returns ``{"text": paragraph, "sequence": [...], "objects": [...], "idle_s", "unclear_s"}``."""
     fps = fps or 15.0
@@ -108,6 +128,8 @@ def summarize(
         if objects
         else strings.get("summary_no_objects")
     )
+    if relations:
+        parts.append(strings.get("summary_relations", relations=_join(relations)))
     if idle_s:
         parts.append(strings.get("summary_idle", duration=fmt_duration(idle_s)))
     if unclear:
@@ -125,6 +147,7 @@ def summarize(
         "text": " ".join(p for p in parts if p),
         "sequence": [{"activity": p, "times": n} for p, n in sequence],
         "objects": objects,
+        "relations": list(relations or []),
         "idle_s": round(idle_s, 1),
         "unclear_s": round(unclear_s, 1),
     }

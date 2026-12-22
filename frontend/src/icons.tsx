@@ -35,6 +35,7 @@ const PATHS: Record<string, string[]> = {
   sofa: ["M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3", "M2 11v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0z", "M4 18v2", "M20 18v2"],
   phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M12 18h.01"],
   moon: ["M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"],
+  pin: ["M12 22s7-6.5 7-12a7 7 0 1 0-14 0c0 5.5 7 12 7 12z", "M12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"],
 };
 
 export function Icon({ name, size = 18, className = "i" }: { name: string; size?: number; className?: string }) {

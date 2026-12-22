@@ -159,6 +159,18 @@ assist:
   tts_engines: [pyttsx3, gtts, silent]
   tts_async: true
 
+relations:                # object-to-object relations (addition B): on, next to, near (2-D boxes, no depth)
+  enabled: true
+  surfaces: [table, dining table, desk, shelf, counter, bench, bed, couch, chair, cutting board, tray]
+  ignore: []
+  min_object_conf: 0.3
+  top_share: 0.35         # "on": bottom edge of the object within the top 35 % of the surface box
+  next_to_gap: 0.6        # "next to": side by side, gap <= 0.6 mean object widths, similar height
+  near_distance: 2.5      # "near": centres within 2.5 object sizes
+  min_conf: 0.55          # threshold: lower-confidence relations are not reported (never guessed)
+  smoothing: 0.5          # over successive frames, so relations do not flicker
+  min_seen: 2
+
 overlay:
   side_panel: true
   side_panel_width: 270

@@ -135,6 +135,10 @@ class LiveMonitor:
         self._scan_open = False  # fall-priority gate of the object scan (opens once the fall lane is fast)
         self.seen_objects: tuple[float, list[SeenObject]] = (-1e9, [])  # (clock time, objects) for the live boxes
         self.seen_extra: tuple[float, list[SeenObject]] = (-1e9, [])  # the YOLO-World scan's objects
+        from hbu.perception.relations import RelationTracker
+
+        self.relation_tracker = RelationTracker(self.cfg.relations)  # on / next to / near (addition B)
+        self.relations: list[Any] = []
         self._slot = LatestFrame()
         self._source_checks_quality = True
         self.sinks: list[AlertSink] = []
@@ -329,11 +333,26 @@ class LiveMonitor:
         self.seen_objects = (self.clock(), objs)
         if self.behaviour is not None:
             self.behaviour.on_objects(t, objs)
+        self._update_relations()
+
+    def _update_relations(self) -> None:
+        """Relations between the objects of the latest scans, smoothed over scans (addition B)."""
+        if not self.cfg.relations.enabled:
+            return
+        from hbu.perception.relations import relations
+
+        b, now = self.scfg.behaviour, self.clock()
+        objs = []
+        for (at, seen), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
+            if now - at <= max(2.0, 2.5 * every):
+                objs += seen
+        self.relations = self.relation_tracker.update(relations(objs, self.cfg.relations), now)
 
     def _extra_result(self, t: float, objs: list[SeenObject]) -> None:
         self.seen_extra = (self.clock(), objs)
         if self.behaviour is not None:
             self.behaviour.on_objects(t, objs)
+        self._update_relations()
 
     def _scan_gate(self) -> bool:
         """Fall priority for the object scan, as for the analysis lane: paused while the fall lane's rate
@@ -585,6 +604,7 @@ class LiveMonitor:
             "cancel_key": self.scfg.live.cancel_key,
             "warnings": list(self.warnings.values()),
             "hand_object": self.task_lane.status().get("hand_object") if self.task_lane is not None else None,
+            "relations": [r.to_dict() for r in self.relations],
             **self.alarm.status(),
         }
         if brief:

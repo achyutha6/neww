@@ -214,6 +214,24 @@ class AssistCfg(_Section):
     tts_async: bool = True
 
 
+class RelationsCfg(_Section):
+    """Object-to-object relations (addition B): on, next to, near, from 2-D boxes."""
+
+    enabled: bool = True
+    surfaces: list[str] = Field(
+        default_factory=lambda: ["table", "dining table", "desk", "shelf", "counter", "bench", "bed", "couch",
+                                 "chair", "cutting board", "tray"]  # fmt: skip
+    )
+    ignore: list[str] = Field(default_factory=list)  # names never used in relations
+    min_object_conf: float = 0.3  # boxes below this confidence are left out
+    top_share: float = 0.35  # "on": the bottom edge lies in this top share of the surface box
+    next_to_gap: float = 0.6  # "next to": gap at most this many mean object widths
+    near_distance: float = 2.5  # "near": centres at most this many object sizes apart
+    min_conf: float = 0.55  # relations below this (smoothed) confidence are not reported
+    smoothing: float = 0.5  # weight of the newest frame in the smoothed confidence
+    min_seen: int = 2  # updates a relation must hold before it is reported
+
+
 class OverlayCfg(_Section):
     side_panel: bool = True
     side_panel_width: int = 270
@@ -250,6 +268,7 @@ class Config(_Section):
     vlm: VLMCfg = Field(default_factory=VLMCfg)
     assist: AssistCfg = Field(default_factory=AssistCfg)
     overlay: OverlayCfg = Field(default_factory=OverlayCfg)
+    relations: RelationsCfg = Field(default_factory=RelationsCfg)
     app: AppCfg = Field(default_factory=AppCfg)
 
     root: Path = Field(default=PROJECT_ROOT, exclude=True)
