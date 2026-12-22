@@ -1,4 +1,4 @@
-// Video analysis: upload a clip or pick a bundled SYNTHETIC session, then review the results.
+// Photo and video analysis: one photo (people, objects, relations), or a clip / a bundled SYNTHETIC session.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../icons";
@@ -12,6 +12,48 @@ const ACTIVITY_ORDER = ["pouring", "adding_ingredient", "stirring", "drinking", 
 const ACTIVITY_COLOURS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 const NEUTRAL: Record<string, string> = { idle: "#b3b3b3", unclear: "#dcdcdc" };
 const colourOf = (a: string) => NEUTRAL[a] ?? ACTIVITY_COLOURS[ACTIVITY_ORDER.indexOf(a)] ?? "#94a3b8";
+
+/** Requirement 1, Q11: one photo -> people with IDs, skeleton, posture, objects, relations, description. */
+function PhotoCard() {
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [out, setOut] = useState<Json | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const analyse = async () => {
+    if (!photo) return;
+    const fd = new FormData();
+    fd.append("file", photo);
+    setBusy(true);
+    setErr(null);
+    try {
+      setOut(await api.post("/analyze/photo", undefined, fd));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card label="Your photo" icon="camera">
+      <div className="field">
+        <label htmlFor="photo">Photo (jpg, png)</label>
+        <input id="photo" type="file" accept="image/*" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+      </div>
+      <button className="btn btn-primary" disabled={!photo || busy} onClick={analyse}><Icon name="upload" />{busy ? "Analysing..." : "Analyse photo"}</button>
+      {err && <Notice kind="warn">{err}</Notice>}
+      {out && (
+        <div style={{ marginTop: 10 }}>
+          {out.image && <img src={`data:image/jpeg;base64,${out.image}`} alt="Photo with people, skeletons and labelled objects" style={{ width: "100%", borderRadius: 8 }} />}
+          <p className="small" style={{ margin: "8px 0 0" }} aria-live="polite">{out.description}</p>
+          {(out.people ?? []).filter((p: Json) => p.visibility).map((p: Json) => (
+            <p key={p.id} className="small muted" style={{ margin: "4px 0 0" }}>Person #{p.id}: {p.visibility}</p>
+          ))}
+          <p className="small muted" style={{ margin: "6px 0 0" }}>Analysed on this PC; the photo is not saved.</p>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export function Analyze() {
   const [samples, setSamples] = useState<Json[]>([]);
@@ -48,9 +90,10 @@ export function Analyze() {
 
   return (
     <>
-      <h1 className="page-title">Video analysis</h1>
-      <p className="page-sub">Analyse a recorded clip on this PC: activities and prompts.</p>
+      <h1 className="page-title">Photo and video analysis</h1>
+      <p className="page-sub">Analyse a photo or a recorded clip on this PC: people, objects, activities and prompts.</p>
       <div className="grid-2">
+        <PhotoCard />
         <Card label="Your video" icon="upload">
           <div className="field">
             <label htmlFor="vid">Video file (mp4, avi, mov, mkv)</label>

@@ -12,7 +12,7 @@ import type { Json } from "./status";
 export const TABS: [string, string, string][] = [
   ["live", "Live monitor", "activity"],
   ["history", "History", "chart"],
-  ["analyze", "Video analysis", "upload"],
+  ["analyze", "Photo and video", "upload"],
   ["setup", "Setup", "settings"],
   ["check", "System check", "stethoscope"],
   ["help", "Help", "book"],

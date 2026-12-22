@@ -51,7 +51,7 @@ export function Records() {
       {err && <Notice kind="warn">{err}</Notice>}
 
       <h3 className="small" style={{ margin: "16px 0 8px" }}>Video analyses ({analyses.length})</h3>
-      {analyses.length === 0 ? <p className="muted small">No analysis saved yet. Analyse a video on the Video analysis page.</p> : (
+      {analyses.length === 0 ? <p className="muted small">No analysis saved yet. Analyse a video on the Photo and video page.</p> : (
         <div className="table-wrap">
           <table className="data">
             <thead><tr><th>Saved</th><th>Analysis</th><th /></tr></thead>

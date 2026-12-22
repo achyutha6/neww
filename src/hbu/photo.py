@@ -1,0 +1,146 @@
+"""Single photo analysis (requirement 1, Q11): people with IDs, their skeleton and posture, every
+visible object, object relations and a short description. The photo is analysed in memory and
+never written to disk.
+
+The posture of one still image comes from the body-action rules on a single frame (standing,
+sitting, lying down, bending, reaching); movements (walking, waving, falling) cannot be seen in
+a photo and are not claimed. A partly visible body is stated, not guessed.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Callable
+from typing import Any
+
+import cv2
+import numpy as np
+
+from hbu.assist.overlay import _text, draw_skeleton
+from hbu.config import Config
+from hbu.live.behaviour import SeenObject
+from hbu.live.draw import draw_objects
+from hbu.perception.relations import relations
+from hbu.pose.actions import ActionFeatureExtractor, rule_action
+from hbu.pose.keypoints import missing_parts, visibility_text
+from hbu.schemas import BBox, PersonState
+
+STILL_POSTURES = {"standing", "sitting", "lying_down", "bending", "reaching"}  # visible in a still image
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+
+Estimate = Callable[[np.ndarray], list[PersonState]]
+Detect = Callable[[np.ndarray], list[SeenObject]]
+
+
+def load_models(cfg: Config, pose_model: str, detector_model: str) -> tuple[Estimate, Detect]:
+    """The real pose model and object detector (all classes but ``detector.exclude`` and person)."""
+    from ultralytics import YOLO
+
+    from hbu.perception.detector_tracker import _ensure_weights, class_ids
+    from hbu.utils.device import resolve_device
+
+    wdir = cfg.path(cfg.detector.weights_dir)
+    pose = YOLO(_ensure_weights(pose_model, wdir))
+    det = YOLO(_ensure_weights(detector_model, wdir))
+    classes = class_ids(det.names, cfg.detector.model_copy(update={"all_classes": True}), ("person",))
+    device = resolve_device(cfg.perception.device)
+
+    def estimate(img: np.ndarray) -> list[PersonState]:
+        r = pose.predict(img, imgsz=640, conf=0.35, device=device, verbose=False)[0]
+        out = []
+        if r.boxes is not None and r.keypoints is not None:
+            kps = r.keypoints.data.cpu().numpy()
+            for i, b in enumerate(r.boxes.xyxy.cpu().numpy()):
+                out.append(PersonState(i + 1, BBox(*map(float, b)), pose=kps[i]))
+        return out
+
+    def detect(img: np.ndarray) -> list[SeenObject]:
+        r = det.predict(img, imgsz=640, conf=cfg.detector.conf, classes=classes, device=device, verbose=False)[0]
+        out = []
+        if r.boxes is not None:
+            for b, c, p in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.cls.cpu().numpy(), r.boxes.conf.cpu().numpy(),
+                               strict=True):  # fmt: skip
+                out.append(SeenObject(str(r.names[int(c)]).lower(), float(p), BBox(*map(float, b)), 0.0))
+        return out
+
+    return estimate, detect
+
+
+def posture(p: PersonState, min_conf: float = 0.3) -> str:
+    """Posture in a still image, or "unclear" (no movement can be seen in one photo)."""
+    if p.pose is None:
+        return "unclear"
+    r = ActionFeatureExtractor().update(0.0, p.pose, p.bbox)
+    if r is None:
+        return "unclear"
+    x = r[1]
+    label = rule_action(x)[0]
+    if label == "bending" and x["torso_deg"] >= 55 and x["aspect"] > 1.2:
+        label = "lying_down"  # one photo shows no drop: a horizontal torso in a wide body box means lying
+    if label in ("standing", "sitting", "walking") and {"hips", "legs"} & set(missing_parts(p.pose, min_conf)):
+        return "unclear"
+    return label if label in STILL_POSTURES else "standing" if label == "walking" else "unclear"
+
+
+def _article(name: str) -> str:
+    return ("an " if name[0] in "aeiou" else "a ") + name
+
+
+def describe(people: list[dict[str, Any]], objects: list[str], rels: list[str]) -> str:
+    parts = []
+    if not people:
+        parts.append("No person is visible.")
+    else:
+        what = [f"person #{p['id']} {p['posture'].replace('_', ' ')}" if p["posture"] != "unclear"
+                else f"person #{p['id']} (posture unclear)" for p in people]  # fmt: skip
+        parts.append(f"{len(people)} {'person' if len(people) == 1 else 'people'}: {', '.join(what)}.")
+    if objects:
+        shown = [_article(o) for o in objects[:8]]
+        listed = shown[0] if len(shown) == 1 else ", ".join(shown[:-1]) + " and " + shown[-1]
+        parts.append(f"Objects: {listed}.")
+    else:
+        parts.append("No object was recognised.")
+    if rels:
+        parts.append("Where things are: " + "; ".join(rels[:4]) + ".")
+    return " ".join(parts)
+
+
+def analyze_photo(img: np.ndarray, cfg: Config, estimate: Estimate, detect: Detect, min_conf: float = 0.3,
+                  max_labels: int = 12) -> dict[str, Any]:  # fmt: skip
+    """Annotated image (base64 JPEG) and text for one photo; nothing is saved."""
+    persons = sorted(estimate(img), key=lambda p: -p.bbox.area)
+    people = []
+    for i, p in enumerate(persons, start=1):
+        people.append({
+            "id": i,
+            "box": [round(v, 1) for v in p.bbox.to_list()],
+            "posture": posture(p, min_conf),
+            "visibility": visibility_text(missing_parts(p.pose, min_conf)) if p.pose is not None else "",
+        })  # fmt: skip
+    objs = [o for o in detect(img) if o.label not in cfg.detector.exclude and o.label != "person"]
+    names: list[str] = []
+    for o in sorted(objs, key=lambda o: -o.conf):
+        if o.label not in names:
+            names.append(o.label)
+    rc = cfg.relations  # one image: no smoothing over time, so the threshold applies directly
+    rels = [r.text for r in relations(objs, rc) if r.confidence >= rc.min_conf] if rc.enabled else []
+    out = img.copy()
+    draw_objects(out, objs, max_labels)
+    for info, p in zip(people, persons, strict=True):
+        if p.pose is not None:
+            draw_skeleton(out, p.pose, (80, 200, 80), min_conf)
+        x1, y1 = int(p.bbox.x1), int(p.bbox.y1)
+        cv2.rectangle(out, (x1, y1), (int(p.bbox.x2), int(p.bbox.y2)), (200, 200, 200), 1)
+        _text(out, f"person #{info['id']} {info['posture'].replace('_', ' ')}", (x1, max(14, y1 - 4)), 0.5,
+              (255, 255, 255), 1, bg=(60, 60, 60))  # fmt: skip
+    ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return {
+        "image": base64.b64encode(buf.tobytes()).decode() if ok else None,
+        "people": people,
+        "objects": [{"label": o.label, "confidence": round(o.conf, 2), "box": [round(v, 1) for v in o.bbox.to_list()]}
+                    for o in sorted(objs, key=lambda o: -o.conf)],  # fmt: skip
+        "relations": rels,
+        "description": describe(people, names, rels),
+        "width": int(img.shape[1]),
+        "height": int(img.shape[0]),
+    }

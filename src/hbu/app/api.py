@@ -2,6 +2,7 @@
 
 Endpoints
 ---------
+``POST /analyze/photo``     one photo (multipart ``file``) -> people, objects, relations, description, image
 ``POST /analyze/video``     upload a video (multipart ``file``) -> ``{"job_id"}``; processed in the background
 ``POST /analyze/sample``    analyse a bundled synthetic video (``?scenario=tea|medicine&variant=normal``)
 ``GET  /jobs/{id}``         status and progress
@@ -174,6 +175,29 @@ def create_app(cfg: Config | None = None, live: Any = None, env_file: Path | Non
             "detector": cfg.detector.model,
             "default_task": cfg.assist.active_task,
         }
+
+    app.state.photo_models = None  # (estimate, detect), loaded on the first photo
+
+    @app.post("/analyze/photo")
+    async def analyze_photo_route(file: UploadFile = File(...)) -> dict[str, Any]:
+        """One photo (requirement 1, Q11): people with IDs, skeleton, posture, objects, relations, a short
+        description and the annotated image. Analysed in memory, never saved."""
+        from hbu.photo import IMAGE_EXTENSIONS, analyze_photo, load_models
+
+        ext = Path(file.filename or "photo.jpg").suffix.lower()
+        if ext not in IMAGE_EXTENSIONS:
+            raise HTTPException(415, f"Unsupported image type {ext}; allowed: {list(IMAGE_EXTENSIONS)}")
+        data = await file.read(cfg.app.max_upload_mb * 2**20 + 1)
+        if len(data) > cfg.app.max_upload_mb * 2**20:
+            raise HTTPException(413, f"The photo is larger than {cfg.app.max_upload_mb} MB")
+        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(400, "The file could not be read as an image")
+        if app.state.photo_models is None:
+            perf = safety_config(cfg).performance
+            app.state.photo_models = load_models(cfg, perf.pose_model, perf.detector_model)
+        estimate, detect = app.state.photo_models
+        return analyze_photo(img, cfg, estimate, detect, max_labels=cfg.overlay.max_object_labels)
 
     @app.post("/analyze/video")
     async def analyze(

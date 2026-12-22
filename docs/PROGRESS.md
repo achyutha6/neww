@@ -407,3 +407,8 @@ perception) because no real labelled clips exist yet.
 - Live: a light description of the activity and the objects in view (`LiveMonitor.describe`: body action or behaviour context, up to 4 scanned objects, the strongest relation; nothing for "unclear"), shown as the caption under the camera; works with the heavy analysis off.
 - `assist.output: speech | text | both` now also governs the behaviour reminders (kept), the optional analysis voice and the video prompts (text drops audio, speech drops the text log). Speech always uses the task voice, never during a fall check or alarm.
 - Tests: tests/test_assistance.py (3). ruff clean, fast 413, slow 4, Vitest 20.
+
+## Client requirements, Step 17: single photo analysis (requirement 1, Q11): 2026-12-22
+- `hbu/photo.py` + `POST /analyze/photo` (jpg, png, bmp, webp; size limit app.max_upload_mb): people with IDs (largest first), skeleton, still posture (standing, sitting, lying down, bending, reaching; movements are not claimed; legs not visible -> "unclear"), visibility, every object (detector.exclude respected), relations above the threshold, a short description and the annotated image. Analysed in memory, never saved. Models from the speed profile, loaded on the first photo.
+- "Your photo" card on the Analyze page (tab renamed "Photo and video").
+- Tests: tests/test_photo.py (4 fast with fake models, 1 slow with the real models on a SYNTHETIC frame). ruff clean, fast 417, slow 5, Vitest 20. Not checked on real photos here (none in the project).
