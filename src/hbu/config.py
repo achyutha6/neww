@@ -68,6 +68,9 @@ class OpenVocabCfg(_Section):
     live_ignore: list[str] = Field(default_factory=list)  # body, clothing and room tags left out
     live_allow: list[str] = Field(default_factory=list)  # only these extra-object names are shown (empty = all)
     live_synonyms: dict[str, str] = Field(default_factory=dict)  # e.g. iphone -> phone
+    video_extra: bool = True  # analysed videos: also the extra objects (cutting board, vegetables, pan...)
+    video_extra_interval_s: float = 1.0  # at most once per second of video, reused on the frames between
+    video_extra_imgsz: int = 640
 
 
 class DetectorCfg(_Section):

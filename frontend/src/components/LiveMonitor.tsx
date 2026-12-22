@@ -138,6 +138,11 @@ function ObservationRow({ s }: { s: Json | null }) {
         ))}
       {activity && <Pill kind="info" icon="laptop">Activity: {pretty(activity)}</Pill>}
       {s?.task?.hand_object && <Pill kind="info" icon="hand">Hands: {s.task.hand_object}</Pill>}
+      {(s?.hands ?? []).map((h: Json) => (  // from the pose key points: position, movement, held object
+        <Pill key={h.side} kind="neutral" icon="hand">
+          {h.side === "left" ? "Left" : "Right"} hand: {h.position}{h.moving ? ", moving" : ""}{h.holding ? `, holding ${h.holding}` : ""}
+        </Pill>
+      ))}
       {indicators.map((i) => <Badge key={i} kind="warn" icon="heart">Possible injury sign: {i}</Badge>)}
     </div>
   );

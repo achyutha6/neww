@@ -134,9 +134,9 @@ activities:
   # SYNTHETIC cooking scene only. Pan, pot and cutting board need the optional YOLO-World detector.
   cutting:
     description: Cutting food with a knife on a board or the table.
-    phrase: "You are cutting the {object}."
+    phrase: "You are cutting with the {object}."
     phrase_generic: "You are cutting something."
-    summary: "cutting the {object}"
+    summary: "cutting with the {object}"
     summary_generic: "cutting"
     objects: [knife, food, board]
     main_object: food

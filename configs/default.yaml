@@ -63,6 +63,9 @@ detector:
                  calendar, medicine, first-aid kit, thermometer, cane, wheelchair, crutch, ring, bracelet,
                  necklace, guitar, camera, speaker, printer, router, light switch, socket, ironing board, iron,
                  hanger, broom]
+    video_extra: true           # analysed videos also get these extra objects (cutting board, vegetables, pan)
+    video_extra_interval_s: 1.0 # once per second of video (slower analysis), reused on the frames in between
+    video_extra_imgsz: 640
     live_synonyms: {iphone: phone, smartphone: phone, computer chair: chair, office chair: chair, armchair: chair,
                     television: tv, frying pan: pan, alarm clock: clock, table lamp: lamp, cardboard box: box}
     live_ignore: [person, man, woman, boy, girl, child, baby, people, adult, face, head, hair, hand, arm, finger,

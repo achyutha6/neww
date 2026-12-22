@@ -58,6 +58,9 @@ class RealPerceptionStage(PerceptionStage):
         self.detector = detector
         self.hands = hands
         self.vocab = vocab
+        self._extra = None  # extra-object detector for objects COCO lacks (video_extra)
+        self._extra_dets: list[tuple[str, float, Any]] = []
+        self._last_extra_t: float | None = None
         self.pose = pose
         self.tracks = TrackManager(cfg.tracker)
         self._last_hands: list[HandState] = []
@@ -70,12 +73,36 @@ class RealPerceptionStage(PerceptionStage):
         self.hands.reset()
         self._last_hands = []
         self._last_det_t = self._last_hand_t = None
+        self._extra_dets, self._last_extra_t = [], None
+
+    def _extra_detections(self, ctx: FrameContext, frame: np.ndarray, dets: list) -> list:
+        """Objects the COCO detector lacks (cutting board, vegetables, pan...), from the bundled extra detector
+        once per ``video_extra_interval_s`` and reused in between; none overlapping a COCO box or lying on a
+        person. Off when the weights are missing."""
+        ov = self.cfg.detector.open_vocab
+        if not ov.video_extra or frame is None:
+            return []
+        if self._extra is None:
+            from hbu.perception.open_vocab import OpenVocabDetector
+
+            self._extra = OpenVocabDetector(self.cfg, ov.video_extra_imgsz, 0.3)
+        if not self._extra.available():
+            return []
+        if self._last_extra_t is None or ctx.timestamp - self._last_extra_t >= ov.video_extra_interval_s - 1e-6:
+            from hbu.perception.open_vocab import merge_objects, off_person
+
+            self._last_extra_t = ctx.timestamp
+            persons = [d for d in dets if d.label == "person"]
+            found = off_person(self._extra.detect(frame), persons)
+            self._extra_dets = [(o.label, o.conf, o.bbox) for o in merge_objects(dets, found)[len(dets):]]
+        return [Detection(self.vocab.map(lab) or lab, conf, box, None, lab) for lab, conf, box in self._extra_dets]
 
     def process(self, ctx: FrameContext, frame: np.ndarray) -> None:
         p, h = self.cfg.perception, self.cfg.hands
         if _due(ctx, p.detect_interval_s, p.detect_stride, self._last_det_t):
             self._last_det_t = ctx.timestamp
             dets = self.detector.detect(frame, ctx.frame_idx)
+            dets = dets + self._extra_detections(ctx, frame, dets)
             tracks = self.tracks.update(dets, ctx.frame_idx, ctx.frame_size)
         else:
             tracks = self.tracks.predict(ctx.frame_idx)

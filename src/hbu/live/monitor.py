@@ -155,6 +155,11 @@ class LiveMonitor:
         self.finder = ObjectFinder(self.scfg.finder)  # where each searchable object was last seen
         self.search = SearchDetector(self.scfg.finder, self.scfg.fall.min_keypoint_conf)
         self.assist_messages: deque[dict[str, Any]] = deque(maxlen=10)  # spoken / shown assistance (Q8)
+        from hbu.perception.around import HandWatcher
+
+        self.hand_watch = HandWatcher(self.scfg.fall.min_keypoint_conf)  # requirement 4 and 6, from the pose
+        self.hands: list[dict[str, Any]] = []
+        self._observed: tuple[float, str] = (-1e9, "")  # last recorded "around the person" observation
         self._announced_t = -1e9
         self._slot = LatestFrame()
         self._source_checks_quality = True
@@ -228,8 +233,7 @@ class LiveMonitor:
         )
 
     def _behaviour_say(self, text: str) -> None:
-        self._record(self._now(), "prompt", text)
-        self.assist(text, "reminder", speak=self.scfg.behaviour.speak)  # spoken / shown per assist.output (Q8)
+        self.assist(text, "reminder", speak=self.scfg.behaviour.speak)  # recorded as a prompt by assist()
 
     def _lane_say(self, text: str) -> None:
         """Voice of the optional live analysis lane: only when assist.output includes speech."""
@@ -365,12 +369,33 @@ class LiveMonitor:
         now = self.clock()
         self.relations = self.relation_tracker.update(relations(self._fresh_objects(), self.cfg.relations), now)
         self.finder.update(self.relations, now)
+        self._observe(now)
+
+    def _main_person(self) -> PersonState | None:
+        return max(self.persons, key=lambda p: p.bbox.area) if self.persons else None
+
+    def _observe(self, now: float) -> None:
+        """After a fresh scan: picked up / put down events, and what is around the person (requirement 11:
+        observations recorded; the same list at most every 30 s)."""
+        main = self._main_person()
+        for text in self.hand_watch.scan_events(main, self._fresh_objects()):
+            self._record(self._now(), "observation", text)
+        around = self.around()
+        if around:
+            from hbu.perception.around import around_text
+
+            text = around_text(around[:6], you=False)
+            last_t, last = self._observed
+            if text != last and now - last_t >= 30.0:
+                self._observed = (now, text)
+                self._record(self._now(), "observation", text)
 
     def assist(self, text: str, kind: str = "assist", speak: bool = True) -> None:
         """Assistance as speech, text or both (``assist.output``, Q8). Speech uses the task voice: it is
         played only while no fall episode is active, so it never delays or replaces a fall warning."""
         self.assist_messages.append({"time": datetime.fromtimestamp(self.wall()).strftime("%H:%M:%S"),
                                      "text": text, "kind": kind})  # fmt: skip
+        self._record(self._now(), "prompt", text, prompt_kind=kind)  # requirement 11: generated prompts kept
         if speak and self.cfg.assist.output in ("speech", "both") and self.fall_quiet():
             self._speak_task(text)
 
@@ -571,6 +596,8 @@ class LiveMonitor:
             if self.actions is not None:
                 self.person_actions = self.actions.update(self.shown_persons, t, self.frames)
             self._searching(t, self.shown_persons)
+            main = max(self.shown_persons, key=lambda p: p.bbox.area) if self.shown_persons else None
+            self.hands = self.hand_watch.hands(self.clock(), main, self._fresh_objects())
             self._handle(events, t)
             self.proc_times.append(time.perf_counter() - started)
         # after the fall logic and outside its lock: the advisory layers can never delay it
@@ -707,6 +734,7 @@ class LiveMonitor:
             "relations": [r.to_dict() for r in self.relations],
             "description": self.describe(),
             "around": self.around(),
+            "hands": self.hands,
             "finder": {
                 "enabled": self.scfg.finder.enabled,
                 "objects": list(self.scfg.finder.objects),

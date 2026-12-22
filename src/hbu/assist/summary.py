@@ -16,6 +16,9 @@ from hbu.assist.strings import Strings
 from hbu.schemas import FrameContext
 
 IDLE, UNCLEAR = "idle", "unclear"
+FOOD_PREP = ("cutting", "mixing", "cooking")  # PROPOSED definitions (docs/ACTIVITY_DEFINITIONS.md)
+FOOD = {"carrot", "broccoli", "apple", "orange", "banana", "tomato", "onion", "potato", "vegetables", "vegetable",
+        "food", "bread", "sandwich", "pizza", "cake"}  # fmt: skip
 DONE = ("done", "done_late")
 
 
@@ -60,6 +63,20 @@ class ObjectTally:
         need = max(1, round(min_s * fps))
         ranked = sorted(self.rel_frames.items(), key=lambda kv: (-kv[1], kv[0]))
         return [n for n, c in ranked if c >= need][:limit]
+
+
+def scene_sentence(events: list[dict[str, Any]], fps: float, objects: list[str], min_s: float) -> str:
+    """E.g. "The person is cutting vegetables and preparing food." (reference scenario), only when a
+    food-preparation activity was recognised for at least ``min_s``; "vegetables" only if food was detected."""
+    long_enough = [e for e in events if (e["end_frame"] - e["start_frame"] + 1) / fps >= min_s]
+    labels = [e["activity_label"] for e in long_enough if e["activity_label"] in FOOD_PREP]
+    if not labels:
+        return ""
+    first = labels[0]
+    food = any(o.replace("_", " ") in FOOD for o in objects)
+    doing = {"cutting": "cutting vegetables" if food else "cutting food", "mixing": "mixing in a bowl",
+             "cooking": "cooking"}[first]  # fmt: skip
+    return f"The person is {doing} and preparing food."
 
 
 def fmt_duration(seconds: float) -> str:
@@ -128,6 +145,9 @@ def summarize(
     parts = [strings.get("summary_intro", duration=fmt_duration(n_frames / fps))]
     if synthetic:
         parts.append(strings.get("summary_synthetic"))
+    scene = scene_sentence(events, fps, objects, flow_min_s)
+    if scene:
+        parts.append(scene)
     if sequence:
         items = [p if n == 1 else strings.get("summary_repeat", activity=p, n=n) for p, n in sequence]
         if len(items) > 1:

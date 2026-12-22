@@ -262,8 +262,10 @@ class BodyActionRecognizer:
             if r is None:
                 continue
             label, conf, source = self.classify(r[1])
-            if label in LEG_ACTIONS and {"hips", "legs"} & set(missing_parts(p.pose, self.s.min_conf)):
-                label, conf, source = "unclear", 0.0, "visibility"  # legs not visible: stated, not guessed
+            if label in LEG_ACTIONS + ("bending", "lying_down") and {"hips", "legs"} & set(
+                missing_parts(p.pose, self.s.min_conf)
+            ):  # only the upper body in view (e.g. sitting close to the camera): stated, not guessed
+                label, conf, source = "unclear", 0.0, "visibility"
             st.votes.append((t, label))
             while st.votes and t - st.votes[0][0] > self.s.smooth_s:
                 st.votes.popleft()
