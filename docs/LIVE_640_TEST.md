@@ -54,15 +54,42 @@ bag 3/6, bottle 2/6, shelf 1/6. "glasses" was reported on the face in 6/6 (the p
 the head are now dropped when they sit on a person. Also applied to the live scans: the stricter thresholds for
 often-confused labels (scissors, toothbrush 0.5, remote 0.4), as in photos.
 
-## 3. Webcam A/B (fall-monitor fps, scan rate, CPU, RAM, objects): PENDING
+## 3. Webcam A/B (2026-12-23 evening, mains power, installed HBU stopped about 13 min with permission)
 
-Tool: `scripts/live_resolution_ab.py` (runs the full live monitor on the webcam, alternating current / scene scan /
-640 px,
-samples every 2 s; refuses to run on battery or while an HBU is running on port 8000). It needs the installed HBU
-stopped for about 15 minutes, which requires the owner's permission. Not run yet: at the start of this test the
-laptop was on battery.
+Tool: `scripts/live_resolution_ab.py --runs 2 --seconds 90` (full live monitor on the real webcam, no web server;
+45 samples of 2 s per run; results `outputs/eval/live_resolution_ab.json` / `.md`). The installed HBU was
+verified stopped (0 processes, port 8000 down) and restarted afterwards ("camera ok", MONITORING).
 
-## Conclusion so far
+| Setting | Run | Fall fps median (lowest 2 s sample) | Samples >= 4 fps | Scan ms COCO / extra | CPU (all cores) | RAM max | Scans paused by the fall gate |
+|---|---|---|---|---|---|---|---|
+| Current 320 / 416 px | 1 | 5.46 (3.0) | 98 % | 91 / 393 | 65 % | 779 MB | 3 of 45 |
+| Current 320 / 416 px | 2 | 5.0 (2.5) | 82 % | 125 / 452 | 61 % | 896 MB | 12 of 45 |
+| + scene scan (yolov8m every 10 s) | 1 | 4.5 (**0.0**) | 69 % | 220 / 489 | 58 % | 1160 MB | 20 of 45 |
+| + scene scan | 2 | 5.0 (1.49) | 93 % | 102 / 352 | 68 % | 1071 MB | 8 of 45 |
+| 640 px scans | 1 | 4.5 (1.5) | 80 % | 281 / 721 | 61 % | 825 MB | 20 of 45 |
+| 640 px scans | 2 | 5.0 (1.5) | 89 % | 274 / 668 | 63 % | 999 MB | 9 of 45 |
 
-No change: the live scans stay at 320 / 416 px until the webcam A/B shows the fall monitor >= 4 fps in every
-sample with 640 px. The offline results alone do not justify the switch (accuracy mixed, scan time doubled).
+Objects: no object became "visible" (seen in 2 of 3 scans) in any run; the only "possibly" labels were false
+(envelope, sink, dog, traffic light). No frames were saved in this test, so what the camera saw cannot be checked
+afterwards; the scans were paused by the fall gate in 3-20 of 45 samples (the fall monitor dipped below 4 fps),
+which also left fewer scans to confirm objects.
+
+## Conclusion
+
+- **No configuration keeps the fall monitor >= 4 fps in every sample**, not even the current one (lowest samples
+  3.0 and 2.5 fps; earlier sessions on this laptop measured 4.5-5.4 fps with every sample >= 4, so the load varies).
+- **The scene scan is not acceptable**: one 2-s sample with the fall monitor at 0 fps (a stall while yolov8m ran),
+  69 % of samples >= 4 fps in run 1, and about +300 MB RAM. It stays **off**.
+- **640 px is not acceptable**: lowest samples 1.5 fps in both runs, 80-89 % >= 4 fps, scans 2-3x slower. The live
+  scans stay at **320 / 416 px**.
+- The default configuration was not changed. Everyday objects around the person were **not** detected live in
+  this test with any setting.
+
+## Recommended next steps (measured evidence above)
+
+1. Fall-monitor safety first: make the fall gate react within a frame (skip a scan when the last fall-lane frame
+   took longer than 250 ms, instead of the 10 s average) and run the scans at below-normal thread priority; then
+   repeat this A/B. The current setting already dips below 4 fps.
+2. Save one frame per run (local, git-ignored) so the object results can be checked against what was in view.
+3. Heavier object detection (scene scan, 640 px) only on a faster PC or with a GPU (profiles "balanced" / "high");
+   on this laptop room objects are best covered by photo and video analysis, which use the larger detector.
