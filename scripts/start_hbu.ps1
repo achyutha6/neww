@@ -12,7 +12,8 @@
      the bundled wheelhouse (wheelhouse\ or build\wheelhouse\) when present, else from the
      internet (PyTorch CPU index). Exact versions from installer\requirements-lock.txt, installed
      with --no-deps (the lock is complete; it keeps the headless OpenCV, as the installer does).
-  4. Model files and the built React client are checked.
+  4. Model files are checked; missing ones (a copy from GitHub has no weights) are downloaded once with
+     scripts\prefetch_models.py. The built React client is checked.
   5. Starts HBU (API + web client) on the first free port of 8000, 8100, 8200 and opens the
      browser. Keep the window open while HBU runs; close it (or press Ctrl+C) to stop.
 
@@ -119,9 +120,19 @@ if ($haveAll) {
 
 # ---------------------------------------------------------------- 4. models and web client
 Say '[4/5] Checking model files and the web client ...'
-$missing = @('yolov8n.pt', 'yolov8n-pose.pt', 'hand_landmarker.task', 'activity_clf.joblib') | Where-Object { -not (Test-Path (Join-Path $Root "models\$_")) }
-if ($missing) { Say "      Missing model files: $($missing -join ', ') (the detector weights download once from the internet; others are re-created on first use)" Yellow }
-else { Say '      Model files present' Green }
+$models = @('yolov8n.pt', 'yolov8n-pose.pt', 'yoloe-11s-seg-pf.pt', 'yolov8m.pt', 'hand_landmarker.task',
+            'activity_clf.joblib', 'body_action_clf.joblib')
+$missing = $models | Where-Object { -not (Test-Path (Join-Path $Root "models\$_")) }
+if ($missing) {
+    # a copy from GitHub has no weight files (too large for git): fetch them once (internet), before going offline
+    Say "      Missing model files: $($missing -join ', '). Downloading them once (about 110 MB, internet needed) ..." Yellow
+    $code = Invoke-Exe $VenvPy @((Join-Path $Root 'scripts\prefetch_models.py'))
+    $still = $models | Where-Object { -not (Test-Path (Join-Path $Root "models\$_")) }
+    if ($still) {
+        Say "      Still missing: $($still -join ', '). HBU starts anyway: fall monitoring needs only the pose model; without the others the object detection is reduced (no internet?)." Yellow
+        if ($still -contains 'yolov8n-pose.pt') { Fail 'The pose model (models\yolov8n-pose.pt) is needed for fall monitoring. Connect to the internet once and run START_HBU.cmd again.' }
+    } else { Say '      Model files downloaded' Green }
+} else { Say '      Model files present (7)' Green }
 if (-not (Test-Path (Join-Path $Root 'src\hbu\app\web\index.html'))) {
     if (Get-Command npm -ErrorAction SilentlyContinue) {
         Say '      Building the web client (npm) ...' Yellow
