@@ -132,3 +132,13 @@ def test_large_boxes_on_the_person_are_dropped_small_held_things_stay():
     phone = SeenObject("phone", 0.6, BBox(200, 200, 230, 250), 0.0)  # small, in the hand
     chair = SeenObject("chair", 0.6, BBox(280, 250, 420, 450), 0.0)  # beside the person
     assert [o.label for o in off_person([jacket, phone, chair], [p])] == ["phone", "chair"]
+
+
+def test_things_worn_on_the_head_are_not_objects_around():
+    from hbu.perception.open_vocab import off_person
+    from hbu.schemas import PersonState
+
+    p = PersonState(1, BBox(100, 50, 300, 450))
+    on_face = SeenObject("glasses", 0.8, BBox(170, 90, 230, 110), 0.0)
+    on_table = SeenObject("glasses", 0.6, BBox(400, 300, 440, 320), 0.0)
+    assert off_person([on_face, on_table], [p]) == [on_table]

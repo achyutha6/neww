@@ -168,6 +168,10 @@ class BehaviourCfg(_S):
     scan_interval_s: float = 3.0  # object scan at most this often (real time)
     scan_all_classes: bool = False  # addition A: every class but detector.exclude and person (else scan_classes)
     show_boxes: bool = True  # labelled boxes of the scanned objects on the live view
+    scene_scan: bool = False  # slow scan of the room with the larger detector (books, shelves, chairs, bags)
+    scene_scan_interval_s: float = 10.0  # furniture and shelves rarely move
+    scene_scan_imgsz: int = 640
+    scene_scan_conf: float = 0.2
     open_vocab_scan: bool = True  # extra objects COCO lacks (a pen, keys, a pan): detector.open_vocab.live_model
     open_vocab_interval_s: float = 4.0  # slower than the COCO scan (heavier on a CPU)
     open_vocab_imgsz: int = 416  # larger than the COCO scan: small things such as a pen or a phone

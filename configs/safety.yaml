@@ -89,6 +89,10 @@ behaviour:
   scan_all_classes: true          # addition A: every visible object (80 COCO classes but detector.exclude in
                                   #   configs/default.yaml, and person: drawn by the fall lane)
   show_boxes: true                # labelled boxes on the live view (at most overlay.max_object_labels)
+  scene_scan: false               # OFF until the webcam speed test (experiments/scene_scan.yaml); slow room scan with the larger detector (yolov8m): books on shelves, chairs,
+  scene_scan_interval_s: 10       #   bags, bottles; every 10 s, same fall gate; webcam frames of the owner's
+  scene_scan_imgsz: 640           #   room 2026-12-23: books 4/4 frames, bags 4/4 (small detector: books 1/4)
+  scene_scan_conf: 0.2
   open_vocab_scan: true           # extra objects the 80 COCO classes lack (a pen, pencil, keys, glasses, pan,
                                   #   pot, cutting board...): YOLOE prompt-free, 4,585 names, bundled in models/
                                   #   (detector.open_vocab.live_model in default.yaml); no "wallet" in its list

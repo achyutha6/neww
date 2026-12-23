@@ -286,10 +286,13 @@ class ObjectScanner:
         clock: Callable[[], float] = time.monotonic,
         threads: int = 0,
         open_vocab: bool = False,
+        scene: bool = False,
     ) -> None:
         self.cfg, self.bcfg = cfg, bcfg
         self.open_vocab = open_vocab  # YOLO-World with detector.open_vocab.classes (Step 10), at its own rate
-        self.interval_s = bcfg.open_vocab_interval_s if open_vocab else bcfg.scan_interval_s
+        self.scene = scene  # slow scene scan: the larger detector for the room (books, shelves, chairs, bags)
+        self.interval_s = (bcfg.open_vocab_interval_s if open_vocab else
+                           bcfg.scene_scan_interval_s if scene else bcfg.scan_interval_s)  # fmt: skip
         self.allowed, self.on_result = allowed, on_result
         self.threads = threads  # CPU threads of the scan's detector (0 = no limit); the fall lane keeps its own
         self._detect = detect
@@ -317,31 +320,35 @@ class ObjectScanner:
 
             from hbu.perception.detector_tracker import _ensure_weights
 
-            self._model = YOLO(_ensure_weights(self.cfg.detector.model, self.cfg.path(self.cfg.detector.weights_dir)))
+            name = self.cfg.detector.offline_model if self.scene else self.cfg.detector.model
+            self._model = YOLO(_ensure_weights(name, self.cfg.path(self.cfg.detector.weights_dir)))
             from hbu.perception.detector_tracker import class_ids
 
             names = {n.lower(): i for i, n in self._model.names.items()}
             self._classes = [names[c] for c in self.bcfg.scan_classes if c in names]
-            if self.bcfg.scan_all_classes:  # addition A: every visible object (persons come from the pose)
+            if self.bcfg.scan_all_classes or self.scene:  # addition A: every visible object (persons: the pose)
                 self._classes = class_ids(self._model.names, self.cfg.detector.model_copy(update={"all_classes": True}),
                                           ("person",))  # fmt: skip
         from hbu.utils.device import resolve_device
 
         r = self._model.predict(
             image,
-            imgsz=self.bcfg.scan_imgsz,
-            conf=self.bcfg.scan_conf,
+            imgsz=self.bcfg.scene_scan_imgsz if self.scene else self.bcfg.scan_imgsz,
+            conf=self.bcfg.scene_scan_conf if self.scene else self.bcfg.scan_conf,
             classes=self._classes,
             device=resolve_device(self.cfg.perception.device),
             verbose=False,
         )[0]
         out: list[SeenObject] = []
+        strict = {k.lower(): v for k, v in self.cfg.detector.class_min_conf.items()}
         if r.boxes is not None:
             boxes = r.boxes
             for b, c, p in zip(
                 boxes.xyxy.cpu().numpy(), boxes.cls.cpu().numpy(), boxes.conf.cpu().numpy(), strict=True
             ):
-                out.append(SeenObject(str(r.names[int(c)]).lower(), float(p), BBox(*map(float, b)), 0.0))
+                label = str(r.names[int(c)]).lower()
+                if p >= strict.get(label, 0.0):  # often-confused labels (scissors, remote...) need more confidence
+                    out.append(SeenObject(label, float(p), BBox(*map(float, b)), 0.0))
         return out
 
     def submit(self, image: np.ndarray | None, t: float) -> None:

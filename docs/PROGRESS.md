@@ -444,3 +444,4 @@ perception) because no real labelled clips exist yet.
 
 ## Live 640 px test: 2026-12-23
 - docs/LIVE_640_TEST.md: offline accuracy 320/416 vs 640 px (scenes recall 0.46 -> 0.56, precision 0.90 -> 0.79; phone close-up 8 -> 0; false labels 49 -> 36; scan time 0.36 -> 0.72 s), SYNTHETIC fall logic correct at 2-6 fps. Webcam A/B pending (needs the installed HBU stopped, owner's permission). Tools: scripts/live_resolution_ab.py, configs/experiments/live_640.yaml. App configuration unchanged.
+- Owner: books, chairs beside them not detected. Room frames: yolov8m whole-frame finds books 4/4 and bags 4/4 (yolov8n: books 1/4). Added a slow scene scan (yolov8m, every 10 s, fall gate), OFF until the webcam speed test (configs/experiments/scene_scan.yaml); head-worn labels (glasses on a face) dropped; strict thresholds for confused labels also in live scans. Tests: tests/test_scene_scan.py (3) + 1. Fast 443, slow 6.

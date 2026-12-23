@@ -1,10 +1,11 @@
-"""A/B test of the live object-scan resolution on the real webcam: the current setting (profile "low":
-COCO 320 px, YOLOE 416 px) against an experiment file (default configs/experiments/live_640.yaml).
+"""A/B test of live object-scan settings on the real webcam: the current setting (profile "low": COCO 320 px,
+YOLOE 416 px, no scene scan) against experiment files (default: the scene scan, and the scans at 640 px).
 
-    python scripts/live_resolution_ab.py [--runs 2] [--seconds 90] [--experiment configs/experiments/live_640.yaml]
+    python scripts/live_resolution_ab.py [--runs 2] [--seconds 90]
+                                         [--experiments a.yaml,b.yaml]   # default: scene_scan, live_640
 
 Runs the full live monitor (fall lane, both object scans, behaviour layer; no web server) on camera 0,
-alternating base / experiment, and samples every 2 s: fall-monitor frames/s, object scans per minute and ms per
+alternating the variants, and samples every 2 s: fall-monitor frames/s, object scans per minute and ms per
 scan, CPU and RAM of this process, and the "visible" / "possibly" objects. Refuses to run on battery power (the
 CPU is slowed down there). The camera must be free: stop any running HBU first. Nothing is recorded or changed;
 results go to outputs/eval/live_resolution_ab.json and .md.
@@ -104,7 +105,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--runs", type=int, default=2)
     ap.add_argument("--seconds", type=float, default=90.0)
-    ap.add_argument("--experiment", default="configs/experiments/live_640.yaml")
+    ap.add_argument("--experiments", default="configs/experiments/scene_scan.yaml,configs/experiments/live_640.yaml")
     args = ap.parse_args()
     if on_battery():
         print("On battery power: no performance test (the CPU is slowed down). Plug in and run again.")
@@ -114,15 +115,18 @@ def main() -> int:
         return 3
     cfg = load_config()
     base = safety_config(cfg).updated({"alarm": {"server_sound": False, "snapshot": False}})
-    exp = base.updated(_deep_merge({}, load_yaml(cfg.path(args.experiment)) or {}))
+    variants = [("base", base)] + [(Path(e).stem, base.updated(_deep_merge({}, load_yaml(cfg.path(e)) or {})))
+                                   for e in args.experiments.split(",") if e]  # fmt: skip
     proc = psutil.Process()
-    results: dict = {"experiment": args.experiment, "runs": []}
+    results: dict = {"experiments": args.experiments, "runs": []}
     for i in range(args.runs):
-        for name, scfg in (("base", base), ("experiment", exp)):
+        for name, scfg in variants:
             b = scfg.behaviour
-            print(f"run {i + 1} {name}: COCO {b.scan_imgsz} px, extra {b.open_vocab_imgsz} px ...", flush=True)
+            print(f"run {i + 1} {name}: COCO {b.scan_imgsz} px, extra {b.open_vocab_imgsz} px, scene scan "
+                  f"{b.scene_scan} ...", flush=True)
             r = one_run(cfg, scfg, args.seconds, proc)
-            r.update({"run": i + 1, "variant": name, "coco_imgsz": b.scan_imgsz, "extra_imgsz": b.open_vocab_imgsz})
+            r.update({"run": i + 1, "variant": name, "coco_imgsz": b.scan_imgsz, "extra_imgsz": b.open_vocab_imgsz,
+                      "scene_scan": b.scene_scan})
             results["runs"].append(r)
             keys = ("fall_fps_median", "fall_fps_min", "share_ge_4", "coco_scan_ms", "extra_scan_ms",
                     "cpu_percent_all_cores", "ram_mb_max")

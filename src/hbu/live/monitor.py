@@ -143,12 +143,15 @@ class LiveMonitor:
         self.behaviour: BehaviourMonitor | None = None
         self._scanner: ObjectScanner | None = None
         self._ov_scanner: ObjectScanner | None = None  # optional YOLO-World scan (Step 10)
+        self._scene_scanner: ObjectScanner | None = None  # slow room scan with the larger detector
+        self.seen_scene: tuple[float, list[SeenObject]] = (-1e9, [])
         self._scan_open = False  # fall-priority gate of the object scan (opens once the fall lane is fast)
         self.seen_objects: tuple[float, list[SeenObject]] = (-1e9, [])  # (clock time, objects) for the live boxes
         self.seen_extra: tuple[float, list[SeenObject]] = (-1e9, [])  # the YOLO-World scan's objects
         b = self.scfg.behaviour
         self._hist_coco: deque[set[str]] = deque(maxlen=max(1, b.confirm_window))  # labels of the last scans
         self._hist_extra: deque[set[str]] = deque(maxlen=max(1, b.confirm_window))
+        self._hist_scene: deque[set[str]] = deque(maxlen=max(1, b.confirm_window))
         from hbu.perception.relations import RelationTracker
 
         self.relation_tracker = RelationTracker(self.cfg.relations)  # on / next to / near (addition B)
@@ -476,6 +479,13 @@ class LiveMonitor:
             self._announced_t = now
             self.assist("Are you looking for something? " + " ".join(found), "searching")
 
+    def _scene_result(self, t: float, objs: list[SeenObject]) -> None:
+        self.seen_scene = (self.clock(), objs)
+        self._hist_scene.append({o.label for o in objs})
+        if self.behaviour is not None:
+            self.behaviour.on_objects(t, objs)
+        self._update_relations()
+
     def _extra_result(self, t: float, objs: list[SeenObject]) -> None:
         self.seen_extra = (self.clock(), objs)
         self._hist_extra.append({o.label for o in objs})
@@ -503,18 +513,21 @@ class LiveMonitor:
 
         b, now = self.scfg.behaviour, self.clock()
         parts = []
-        for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
+        for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_scene, b.scene_scan_interval_s),
+                                  (self.seen_extra, b.open_vocab_interval_s)):  # fmt: skip
             parts.append(objs if now - at <= max(2.0, 2.5 * every) else [])
         from dataclasses import replace
 
         need = self.scfg.behaviour.confirm_scans
+        hists = (self._hist_coco, self._hist_scene, self._hist_extra)
 
-        def sure(label: str, own: deque, other: deque) -> bool:  # repeated scans, or both detectors agree
-            return sum(label in h for h in own) >= need or bool(other and label in other[-1])
+        def sure(label: str, own: deque) -> bool:  # repeated scans, or another detector agrees in its latest scan
+            return sum(label in h for h in own) >= need or any(h is not own and h and label in h[-1] for h in hists)
 
-        coco = [replace(o, sure=sure(o.label, self._hist_coco, self._hist_extra)) for o in parts[0]]
-        extra = [replace(o, sure=sure(o.label, self._hist_extra, self._hist_coco)) for o in parts[1]]
-        return merge_objects(coco, off_person(extra, self.persons))
+        coco = [replace(o, sure=sure(o.label, self._hist_coco)) for o in parts[0]]
+        scene = [replace(o, sure=sure(o.label, self._hist_scene)) for o in parts[1]]
+        extra = [replace(o, sure=sure(o.label, self._hist_extra)) for o in parts[2]]
+        return merge_objects(merge_objects(coco, scene), off_person(extra, self.persons))
 
     def _visible_objects(self) -> list[SeenObject]:
         """Only the objects seen clearly ("visible"); "possibly" ones are shown with "?" but never described."""
@@ -632,6 +645,8 @@ class LiveMonitor:
             self._scanner.submit(image, t)
         if self._ov_scanner is not None:
             self._ov_scanner.submit(image, t)
+        if self._scene_scanner is not None:
+            self._scene_scanner.submit(image, t)
         if self.task_lane is not None:
             self.task_lane.submit(image, t, persons)
         return events
@@ -812,6 +827,12 @@ class LiveMonitor:
             "interval_s": self.scfg.behaviour.scan_interval_s,
             "paused": sc is not None and self.scfg.tasks.gate_window_s > 0 and not self._scan_open,
         }
+        sc2 = self._scene_scanner
+        out["scene_scan"] = {
+            "running": sc2 is not None,
+            "ms": round(sum(sc2.scan_ms) / len(sc2.scan_ms)) if sc2 and sc2.scan_ms else None,
+            "error": sc2.error if sc2 else None,
+        }
         ov = self._ov_scanner
         out["open_vocab_scan"] = {
             "running": ov is not None,
@@ -867,6 +888,15 @@ class LiveMonitor:
                 self._scan_result, clock=self.clock, threads=self.scfg.tasks.analysis_threads,
             )  # fmt: skip
             self._scanner.start()
+            from hbu.perception.detector_tracker import offline_or_live
+
+            scene_ok = offline_or_live(self.cfg.detector, self.cfg.path(self.cfg.detector.weights_dir))
+            if self.scfg.behaviour.scene_scan and scene_ok == self.cfg.detector.offline_model:  # bundled weights only
+                self._scene_scanner = ObjectScanner(
+                    self.cfg, self.scfg.behaviour, lambda: self.fall_quiet() and self._scan_gate(),
+                    self._scene_result, clock=self.clock, threads=self.scfg.tasks.analysis_threads, scene=True,
+                )  # fmt: skip
+                self._scene_scanner.start()
             if self.scfg.behaviour.open_vocab_scan:  # optional, slower, same fall gate (shared state)
                 self._ov_scanner = ObjectScanner(
                     self.cfg, self.scfg.behaviour, lambda: self.fall_quiet() and self._scan_gate(),
@@ -889,10 +919,10 @@ class LiveMonitor:
         for th in self._threads:
             th.join(timeout=5)
         self._threads = []
-        for sc in (self._scanner, self._ov_scanner):
+        for sc in (self._scanner, self._ov_scanner, self._scene_scanner):
             if sc is not None:
                 sc.stop()
-        self._scanner = self._ov_scanner = None
+        self._scanner = self._ov_scanner = self._scene_scanner = None
         if self.behaviour is not None:
             self.behaviour.close()
         if self.task_lane is not None and self.task_lane.analysing:

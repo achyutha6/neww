@@ -35,11 +35,31 @@ seeds 100-101, 8 falls and 16 no-alarm runs per rate):
 The fall logic is robust to the frame rate in simulation (delays under half a second). Simulated falls are
 smooth; a real fast fall at a low frame rate can fall between frames, so the >= 4 fps rule stays the criterion.
 
+## 2b. The owner's room: books, bags, shelf (offline, real webcam frames)
+
+The owner pointed out that the books, chairs and other things beside them were not detected. Measured on 4-6
+frames of the owner's room from the earlier webcam session (640x480; frames where each label appeared):
+
+| Detector on the whole frame | Time (2 threads) | Books | Bags | Other |
+|---|---|---|---|---|
+| yolov8n (current fast scan) | 0.13 s | 1 / 4 | 0 | - |
+| yolov8n, 4 tiles, low threshold | 0.46 s | 4 / 4 | 0 | junk (dog, traffic light, refrigerator) |
+| **yolov8m, 640 px, conf 0.15-0.2** | **0.6 s** | **4 / 4** | **4 / 4** | bottle; doubtful couch, toothbrush |
+| yolov8m, 4 tiles | 2.8-3.3 s | 3-4 / 4 | 0 | too slow |
+
+Built from this (off by default, experiment `configs/experiments/scene_scan.yaml`): a **slow scene scan** with
+yolov8m every 10 s (shelves and furniture rarely move), behind the same fall gate and 2-thread limit, merged into
+the live view with the visible / possibly levels. With all three scans combined on 6 room frames: book 4/6,
+bag 3/6, bottle 2/6, shelf 1/6. "glasses" was reported on the face in 6/6 (the person wore none): things worn on
+the head are now dropped when they sit on a person. Also applied to the live scans: the stricter thresholds for
+often-confused labels (scissors, toothbrush 0.5, remote 0.4), as in photos.
+
 ## 3. Webcam A/B (fall-monitor fps, scan rate, CPU, RAM, objects): PENDING
 
-Tool: `scripts/live_resolution_ab.py` (runs the full live monitor on the webcam, alternating current / 640 px,
+Tool: `scripts/live_resolution_ab.py` (runs the full live monitor on the webcam, alternating current / scene scan /
+640 px,
 samples every 2 s; refuses to run on battery or while an HBU is running on port 8000). It needs the installed HBU
-stopped for about 10 minutes, which requires the owner's permission. Not run yet: at the start of this test the
+stopped for about 15 minutes, which requires the owner's permission. Not run yet: at the start of this test the
 laptop was on battery.
 
 ## Conclusion so far

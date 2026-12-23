@@ -1,0 +1,4 @@
+# EXPERIMENT ONLY (not loaded by the app): the slow scene scan with the larger detector (yolov8m, 640 px, every
+# 10 s) for books on shelves, chairs, bags. Adopt only if the fall monitor stays >= 4 fps on the webcam on mains.
+behaviour:
+  scene_scan: true

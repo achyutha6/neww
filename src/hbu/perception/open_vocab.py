@@ -25,15 +25,24 @@ def _iou(a: BBox, b: BBox) -> float:
     return inter / union if union > 0 else 0.0
 
 
+WORN_ON_HEAD = {"glasses", "sunglasses", "spectacles", "hat", "cap", "earring", "earrings", "mask", "headband"}
+
+
 def off_person(objects: list[Any], persons: list[Any], max_share: float = 0.15, on: float = 0.6) -> list[Any]:
-    """Drops large boxes lying mostly on a person (labels of the person, clothing or hair); small things
-    in the hand or on the lap (a phone, a pen) stay."""
+    """Drops large boxes lying mostly on a person (labels of the person, clothing or hair), and things worn on
+    the head (glasses, hat: validation 2026-12-23 showed "glasses" on a face without glasses); small things in
+    the hand or on the lap (a phone, a pen) stay."""
     out = []
     for o in objects:
         b, area = o.bbox, max(o.bbox.width * o.bbox.height, 1.0)
         drop = False
         for p in persons:
             pb = p.bbox
+            cx, cy = (b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2
+            head = pb.y1 + 0.3 * max(pb.height, 1.0)  # the top of the person's box
+            if o.label.lower() in WORN_ON_HEAD and pb.x1 <= cx <= pb.x2 and pb.y1 <= cy <= head:
+                drop = True
+                break
             ix = max(0.0, min(b.x2, pb.x2) - max(b.x1, pb.x1))
             iy = max(0.0, min(b.y2, pb.y2) - max(b.y1, pb.y1))
             if ix * iy / area > on and area > max_share * max(pb.width * pb.height, 1.0):
