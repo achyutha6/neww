@@ -1,0 +1,6 @@
+# EXPERIMENT ONLY (not loaded by the app): the live object scans at 640 px instead of the "low" profile's
+# 320 px (COCO) / 416 px (YOLOE). Read by the measurement scripts as overrides of configs/safety.yaml.
+# Adopt only if the fall monitor stays >= 4 fps on the webcam on mains power (docs/LIVE_640_TEST.md).
+behaviour:
+  scan_imgsz: 640
+  open_vocab_imgsz: 640

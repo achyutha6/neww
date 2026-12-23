@@ -85,6 +85,7 @@ def build(cfg, name: str, extra_dir: Path):
 
     setups = {
         "shipped_live": lambda: (Coco(models / "yolov8n.pt", 320, 0.3), yoloe(ov.live_model, 416, 0.3)),
+        "live_640": lambda: (Coco(models / "yolov8n.pt", 640, 0.3), yoloe(ov.live_model, 640, 0.3)),  # experiment
         "shipped_photo": lambda: (Coco(models / "yolov8n.pt", 640, 0.3), yoloe(ov.live_model, 640, 0.3)),
         "photo_video_v2": lambda: (strict(Coco(models / cfg.detector.offline_model, 640, cfg.detector.offline_conf)),
                                    yoloe(ov.live_model, 640, 0.3)),  # after the 2026-12-23 changes
