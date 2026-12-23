@@ -28,10 +28,12 @@ STATE_COLOUR = {
 
 def draw_objects(img: np.ndarray, objects: list[Any], max_labels: int = 12) -> None:
     """Labelled boxes of the detected objects (addition A), highest confidence first, at most ``max_labels``."""
-    for o in sorted(objects, key=lambda o: -o.conf)[: max(0, max_labels)]:
+    for o in sorted(objects, key=lambda o: (not getattr(o, "sure", True), -o.conf))[: max(0, max_labels)]:
         b = o.bbox
-        cv2.rectangle(img, (int(b.x1), int(b.y1)), (int(b.x2), int(b.y2)), OBJECT, 2)
-        _text(img, f"{o.label} {o.conf:.2f}", (int(b.x1), max(44, int(b.y1) - 4)), 0.45, (255, 255, 255), 1, bg=OBJECT)
+        sure = getattr(o, "sure", True)  # "possibly" (seen once): grey, thin, with a question mark
+        colour, label = (OBJECT, f"{o.label} {o.conf:.2f}") if sure else (GREY, f"{o.label}? {o.conf:.2f}")
+        cv2.rectangle(img, (int(b.x1), int(b.y1)), (int(b.x2), int(b.y2)), colour, 2 if sure else 1)
+        _text(img, label, (int(b.x1), max(44, int(b.y1) - 4)), 0.45, (255, 255, 255), 1, bg=colour)
 
 
 def draw_live(

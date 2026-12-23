@@ -137,16 +137,22 @@ def analyze_photo(img: np.ndarray, cfg: Config, estimate: Estimate, detect: Dete
             "posture": posture(p, min_conf),
             "visibility": visibility_text(missing_parts(p.pose, min_conf)) if p.pose is not None else "",
         })  # fmt: skip
-    objs = [o for o in detect(img) if o.label not in cfg.detector.exclude and o.label != "person"]
+    from dataclasses import replace
+
+    sure_conf = cfg.detector.sure_conf  # one image cannot be repeated: lower confidence = "possibly"
+    objs = [replace(o, sure=o.conf >= sure_conf) for o in detect(img)
+            if o.label not in cfg.detector.exclude and o.label != "person"]  # fmt: skip
     names: list[str] = []
     for o in sorted(objs, key=lambda o: -o.conf):
-        if o.label not in names:
+        if o.sure and o.label not in names:
             names.append(o.label)
+    maybe = sorted({o.label for o in objs if not o.sure} - set(names))
+    sure_objs = [o for o in objs if o.sure]
     rc = cfg.relations  # one image: no smoothing over time, so the threshold applies directly
-    rel_objs = [r for r in relations(objs, rc) if r.confidence >= rc.min_conf] if rc.enabled else []
+    rel_objs = [r for r in relations(sure_objs, rc) if r.confidence >= rc.min_conf] if rc.enabled else []
     rels = [r.text for r in rel_objs]
     for info, p in zip(people, persons, strict=True):  # objects around each person, nearest first
-        info["around"] = objects_around(p, objs, rel_objs, min_conf=min_conf)
+        info["around"] = objects_around(p, sure_objs, rel_objs, min_conf=min_conf)
     out = img.copy()
     draw_objects(out, objs, max_labels)
     for info, p in zip(people, persons, strict=True):
@@ -160,11 +166,14 @@ def analyze_photo(img: np.ndarray, cfg: Config, estimate: Estimate, detect: Dete
     return {
         "image": base64.b64encode(buf.tobytes()).decode() if ok else None,
         "people": people,
-        "objects": [{"label": o.label, "confidence": round(o.conf, 2), "box": [round(v, 1) for v in o.bbox.to_list()]}
-                    for o in sorted(objs, key=lambda o: -o.conf)],  # fmt: skip
+        "objects": [{"label": o.label, "confidence": round(o.conf, 2), "visible": o.sure,
+                     "box": [round(v, 1) for v in o.bbox.to_list()]} for o in sorted(objs, key=lambda o: -o.conf)],
+        "possibly": maybe,  # seen with low confidence: not described as present
         "relations": rels,
         "description": " ".join(x for x in (describe(people, names, rels),
-                                             around_text(people[0]["around"], you=False) if people else "") if x),
+                                             around_text(people[0]["around"], you=False) if people else "",
+                                             f"Possibly also (not clear): {', '.join(maybe)}." if maybe else "")
+                                if x),  # fmt: skip
         "width": int(img.shape[1]),
         "height": int(img.shape[0]),
     }

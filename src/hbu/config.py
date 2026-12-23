@@ -83,6 +83,7 @@ class DetectorCfg(_Section):
     offline_model: str = "yolov8m.pt"  # photo and video analysis: larger, more objects (speed is not critical)
     offline_conf: float = 0.25  # threshold of the offline model
     class_min_conf: dict[str, float] = Field(default_factory=dict)  # stricter thresholds for often-confused labels
+    sure_conf: float = 0.4  # photos: below this an object is reported as "possibly" (not clearly visible)
     use_offline_model: bool = True  # False in the live lanes (they keep `model`, the fall monitor's 4 fps rule)
     all_classes: bool = False  # addition A: every class of the model (80 COCO) instead of classes_of_interest
     exclude: list[str] = Field(default_factory=list)  # classes never reported, with all_classes (live and offline)

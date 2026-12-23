@@ -75,7 +75,8 @@ def test_live_prompts_and_observations_are_recorded(cfg, tmp_path):
                     speak=lambda _: None, clock=lambda: clock["t"])  # fmt: skip
     m._speak_task = lambda text: None
     m.persons = [person()]
-    m._scan_result(1.0, [SeenObject("cup", 0.8, BBox(312, 250, 335, 280), 0.0)])
+    for t in (1.0, 4.0):  # "visible" after 2 scans
+        m._scan_result(t, [SeenObject("cup", 0.8, BBox(312, 250, 335, 280), 0.0)])
     m.where("keys")
     kinds = [(e["kind"], e["text"]) for e in m.log]
     assert ("observation", "picked up the cup") in kinds

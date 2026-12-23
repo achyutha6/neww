@@ -123,3 +123,7 @@ detector makes video analysis about 3x slower on this CPU.
 Still open: spoon, broccoli and knife missed on the reference image; thin objects (pen, cable, keys); wallet
 (in no model's list); label smoothing and "visible / possibly" tiers (proposal 3) not yet built; the live scan
 is still at 320 / 416 px (proposal 2 needs a webcam speed check); a new webcam capture with the listed objects.
+| "Visible" vs "possibly": live, an object is "visible" when seen in 2 of the last 3 scans (or by both detectors); else "possibly" (grey box with "?", "Possibly: ..." on the Live page, never in "Around you", descriptions, relations, picked-up events or spoken answers). Photos: confidence below 0.4 = "possibly", listed apart ("Possibly also (not clear): ...") | `behaviour.confirm_scans` / `confirm_window`, `detector.sure_conf` | Measured offline on the webcam frames (proposal 3): false labels -31 %; objects appear about one scan (3-4 s) later |
+
+Not applied: the live scan at 640 px (proposal 2): the laptop was on battery, so the fall-monitor speed could
+not be checked; it stays at 320 / 416 px until measured on mains.

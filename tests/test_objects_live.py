@@ -78,7 +78,7 @@ def test_live_boxes_are_fresh_and_feed_the_behaviour_layer(cfg, scfg):
     try:
         phone = SeenObject("cell phone", 0.8, BBox(10, 40, 60, 120), 0.0)
         m._scan_result(5.0, [phone])
-        assert m.live_boxes() == [phone]
+        assert [o.label for o in m.live_boxes()] == ["cell phone"] and not m.live_boxes()[0].sure  # "possibly"
         assert any(o.label == "cell phone" for o in m.behaviour.objects)
         clock["t"] += 2.5 * m.scfg.behaviour.scan_interval_s + 0.1  # older than 2.5 scan periods
         assert m.live_boxes() == []

@@ -136,6 +136,9 @@ function ObservationRow({ s }: { s: Json | null }) {
         : (s?.relations ?? []).slice(0, 4).map((r: Json) => (
           <Pill key={r.text} kind="info" icon="pin">{r.text}</Pill>
         ))}
+      {(s?.possibly ?? []).length > 0 && (  // seen in only one recent scan: not clear yet
+        <Pill kind="neutral" icon="eye">Possibly: {(s?.possibly ?? []).slice(0, 4).join(", ")}?</Pill>
+      )}
       {activity && <Pill kind="info" icon="laptop">Activity: {pretty(activity)}</Pill>}
       {s?.task?.hand_object && <Pill kind="info" icon="hand">Hands: {s.task.hand_object}</Pill>}
       {(s?.hands ?? []).map((h: Json) => (  // from the pose key points: position, movement, held object

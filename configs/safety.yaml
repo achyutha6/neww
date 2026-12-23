@@ -95,6 +95,8 @@ behaviour:
   open_vocab_interval_s: 4        # at most every 4 s, behind the same fall gate as the COCO scan
   open_vocab_imgsz: 416           # about 0.23 s per scan on this laptop (2 threads)
   open_vocab_conf: 0.3
+  confirm_scans: 2                # "visible" = seen in 2 of the last 3 scans; else "possibly" (shown with ?,
+  confirm_window: 3               #   never spoken or listed): steadier labels, fewer false ones
   around_distance: 1.5            # "Around you": objects within 1.5 person heights of the person's body
   # scan_imgsz: set by performance.profile (uncomment to override)
   scan_conf: 0.3                  # COCO scan threshold (lower = more objects, a few more false ones)

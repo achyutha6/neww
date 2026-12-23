@@ -146,6 +146,9 @@ class LiveMonitor:
         self._scan_open = False  # fall-priority gate of the object scan (opens once the fall lane is fast)
         self.seen_objects: tuple[float, list[SeenObject]] = (-1e9, [])  # (clock time, objects) for the live boxes
         self.seen_extra: tuple[float, list[SeenObject]] = (-1e9, [])  # the YOLO-World scan's objects
+        b = self.scfg.behaviour
+        self._hist_coco: deque[set[str]] = deque(maxlen=max(1, b.confirm_window))  # labels of the last scans
+        self._hist_extra: deque[set[str]] = deque(maxlen=max(1, b.confirm_window))
         from hbu.perception.relations import RelationTracker
 
         self.relation_tracker = RelationTracker(self.cfg.relations)  # on / next to / near (addition B)
@@ -356,6 +359,7 @@ class LiveMonitor:
     def _scan_result(self, t: float, objs: list[SeenObject]) -> None:
         """Detected objects: kept for the labelled boxes on the live view, and given to the behaviour layer."""
         self.seen_objects = (self.clock(), objs)
+        self._hist_coco.append({o.label for o in objs})
         if self.behaviour is not None:
             self.behaviour.on_objects(t, objs)
         self._update_relations()
@@ -367,7 +371,7 @@ class LiveMonitor:
         from hbu.perception.relations import relations
 
         now = self.clock()
-        self.relations = self.relation_tracker.update(relations(self._fresh_objects(), self.cfg.relations), now)
+        self.relations = self.relation_tracker.update(relations(self._visible_objects(), self.cfg.relations), now)
         self.finder.update(self.relations, now)
         self._observe(now)
 
@@ -378,7 +382,7 @@ class LiveMonitor:
         """After a fresh scan: picked up / put down events, and what is around the person (requirement 11:
         observations recorded; the same list at most every 30 s)."""
         main = self._main_person()
-        for text in self.hand_watch.scan_events(main, self._fresh_objects()):
+        for text in self.hand_watch.scan_events(main, self._visible_objects()):
             self._record(self._now(), "observation", text)
         around = self.around()
         if around:
@@ -406,7 +410,7 @@ class LiveMonitor:
         from hbu.perception.around import objects_around
 
         main = max(self.persons, key=lambda p: p.bbox.area)
-        return objects_around(main, self._fresh_objects(), self.relations, self.scfg.behaviour.around_distance,
+        return objects_around(main, self._visible_objects(), self.relations, self.scfg.behaviour.around_distance,
                               self.scfg.fall.min_keypoint_conf)  # fmt: skip
 
     def describe(self) -> str:
@@ -433,7 +437,7 @@ class LiveMonitor:
             parts.append(around_text(around[:5]))
             return " ".join(parts)
         names: list[str] = []
-        for o in sorted(self.live_boxes(), key=lambda o: -o.conf):
+        for o in sorted(self._visible_objects(), key=lambda o: -o.conf):
             n = o.label.replace("_", " ")
             if n not in names and n != "person":
                 names.append(n)
@@ -474,6 +478,7 @@ class LiveMonitor:
 
     def _extra_result(self, t: float, objs: list[SeenObject]) -> None:
         self.seen_extra = (self.clock(), objs)
+        self._hist_extra.append({o.label for o in objs})
         if self.behaviour is not None:
             self.behaviour.on_objects(t, objs)
         self._update_relations()
@@ -500,7 +505,20 @@ class LiveMonitor:
         parts = []
         for (at, objs), every in ((self.seen_objects, b.scan_interval_s), (self.seen_extra, b.open_vocab_interval_s)):
             parts.append(objs if now - at <= max(2.0, 2.5 * every) else [])
-        return merge_objects(parts[0], off_person(parts[1], self.persons))
+        from dataclasses import replace
+
+        need = self.scfg.behaviour.confirm_scans
+
+        def sure(label: str, own: deque, other: deque) -> bool:  # repeated scans, or both detectors agree
+            return sum(label in h for h in own) >= need or bool(other and label in other[-1])
+
+        coco = [replace(o, sure=sure(o.label, self._hist_coco, self._hist_extra)) for o in parts[0]]
+        extra = [replace(o, sure=sure(o.label, self._hist_extra, self._hist_coco)) for o in parts[1]]
+        return merge_objects(coco, off_person(extra, self.persons))
+
+    def _visible_objects(self) -> list[SeenObject]:
+        """Only the objects seen clearly ("visible"); "possibly" ones are shown with "?" but never described."""
+        return [o for o in self._fresh_objects() if o.sure]
 
     def live_boxes(self) -> list[SeenObject]:
         """The labelled boxes for the live view (behaviour.show_boxes)."""
@@ -601,7 +619,7 @@ class LiveMonitor:
                 self.person_actions = self.actions.update(self.shown_persons, t, self.frames)
             self._searching(t, self.shown_persons)
             main = max(self.shown_persons, key=lambda p: p.bbox.area) if self.shown_persons else None
-            self.hands = self.hand_watch.hands(self.clock(), main, self._fresh_objects())
+            self.hands = self.hand_watch.hands(self.clock(), main, self._visible_objects())
             self._handle(events, t)
             self.proc_times.append(time.perf_counter() - started)
         # after the fall logic and outside its lock: the advisory layers can never delay it
@@ -738,6 +756,7 @@ class LiveMonitor:
             "relations": [r.to_dict() for r in self.relations],
             "description": self.describe(),
             "around": self.around(),
+            "possibly": sorted({o.label for o in self._fresh_objects() if not o.sure}),
             "hands": self.hands,
             "finder": {
                 "enabled": self.scfg.finder.enabled,

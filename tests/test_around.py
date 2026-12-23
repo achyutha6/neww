@@ -52,7 +52,8 @@ def test_live_status_and_description_list_objects_around(cfg, tmp_path):
                     speak=lambda _: None, clock=lambda: clock["t"])  # fmt: skip
     m.persons = [person()]
     m.person_actions = {1: "standing"}
-    m._scan_result(5.0, [obj("cell phone", (310, 245, 330, 280)), obj("chair", (330, 250, 420, 400))])
+    for t in (5.0, 8.0):  # "visible" after 2 scans
+        m._scan_result(t, [obj("cell phone", (310, 245, 330, 280)), obj("chair", (330, 250, 420, 400))])
     st = m.status()
     assert [i["label"] for i in st["around"]] == ["cell phone", "chair"]
     assert st["description"] == "You are standing. Around you: a cell phone in your hand and a chair."

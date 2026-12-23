@@ -71,6 +71,7 @@ class SeenObject:
     conf: float
     bbox: BBox
     t: float
+    sure: bool = True  # False = "possibly": seen in only one recent scan (shown with "?", never spoken)
 
 
 def _centre(b: BBox) -> tuple[float, float]:

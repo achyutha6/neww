@@ -172,6 +172,8 @@ class BehaviourCfg(_S):
     open_vocab_interval_s: float = 4.0  # slower than the COCO scan (heavier on a CPU)
     open_vocab_imgsz: int = 416  # larger than the COCO scan: small things such as a pen or a phone
     open_vocab_conf: float = 0.3
+    confirm_scans: int = 2  # an object is "visible" once seen in this many of the last confirm_window scans
+    confirm_window: int = 3  # (else "possibly"; validation 2026-12-23: false labels -31 %)
     around_distance: float = 1.5  # objects "around the person": within this many person heights of the body
     scan_imgsz: int = 320
     scan_conf: float = 0.35

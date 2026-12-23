@@ -40,6 +40,7 @@ detector:
   offline_model: yolov8m.pt   # photo and video analysis: larger detector (more objects, about 0.7 s per image)
   offline_conf: 0.25          # validation 2026-12-23: reference kitchen 7 of 10 object types (yolov8n: 5)
   class_min_conf: {scissors: 0.5, toothbrush: 0.5, remote: 0.4}   # labels often given to a phone seen up close
+  sure_conf: 0.4              # photos: below this an object is "possibly" (listed apart, never as present)
   all_classes: true       # addition A: every visible object (all 80 COCO classes) instead of the list above
   exclude: []             # COCO class names never reported, e.g. [potted plant, tv]; conf above is the threshold
   open_vocab:
