@@ -37,6 +37,9 @@ detector:
   classes_of_interest: [person, cup, wine glass, bottle, vase, bowl, spoon, fork, knife,
                         dining table, cell phone, book, laptop, keyboard, mouse, remote,
                         scissors, toothbrush, chair, backpack, handbag]
+  offline_model: yolov8m.pt   # photo and video analysis: larger detector (more objects, about 0.7 s per image)
+  offline_conf: 0.25          # validation 2026-12-23: reference kitchen 7 of 10 object types (yolov8n: 5)
+  class_min_conf: {scissors: 0.5, toothbrush: 0.5, remote: 0.4}   # labels often given to a phone seen up close
   all_classes: true       # addition A: every visible object (all 80 COCO classes) instead of the list above
   exclude: []             # COCO class names never reported, e.g. [potted plant, tv]; conf above is the threshold
   open_vocab:
@@ -51,7 +54,7 @@ detector:
     live_model: yoloe-11s-seg-pf.pt
     # Only everyday household names from the extra detector are shown (its 4,585-name list also has people,
     # occupations, clothing and rare things that were seen as false labels on the test webcam). Empty = all.
-    live_allow: [pen, pencil, crayon, phone, iphone, smartphone, key, remote, cup, mug, wine glass, bottle, jar,
+    live_allow: [pen, pencil, phone, iphone, smartphone, key, remote, cup, mug, wine glass, bottle, jar,
                  can, book, notebook, magazine, paper, envelope, laptop, computer, keyboard, mouse, monitor,
                  screen, tablet, television, chair, computer chair, office chair, armchair, stool, table, couch,
                  bed, pillow, blanket, lamp, table lamp, door, window, curtain, blind, clock, alarm clock, watch,
@@ -66,8 +69,15 @@ detector:
     video_extra: true           # analysed videos also get these extra objects (cutting board, vegetables, pan)
     video_extra_interval_s: 1.0 # once per second of video (slower analysis), reused on the frames in between
     video_extra_imgsz: 640
+    # more everyday names YOLOE uses (validation 2026-12-23: correct objects were dropped under these names)
+    live_allow_more: [office desk, kitchen table, dinning table, nightstand, decorative picture, frame, lamp shade,
+                      wall clock, converter, bedcover, tripod, eraser, ruler, slipper, sandal, ladle, spatula, whisk,
+                      vegetable, fruit, bookcase, stapler, earphone, comb, napkin, jug]
     live_synonyms: {iphone: phone, smartphone: phone, computer chair: chair, office chair: chair, armchair: chair,
-                    television: tv, frying pan: pan, alarm clock: clock, table lamp: lamp, cardboard box: box}
+                    television: tv, frying pan: pan, alarm clock: clock, table lamp: lamp, cardboard box: box,
+                    office desk: table, kitchen table: table, dinning table: table, nightstand: table,
+                    decorative picture: picture frame, frame: picture frame, lamp shade: lamp, wall clock: clock,
+                    converter: charger, bedcover: blanket, bookcase: shelf, earphone: earphones}
     live_ignore: [person, man, woman, boy, girl, child, baby, people, adult, face, head, hair, hand, arm, finger,
                   eye, nose, mouth, ear, beard, skin, neck, leg, foot, wall, floor, ceiling, room, shirt, t-shirt,
                   jacket, coat, clothing, sweater, hoodie, jeans, trousers, dress, footwear, shoe, sock, indoor,
@@ -205,7 +215,7 @@ overlay:
   font_scale: 0.5
   draw_hands: true
   draw_interactions: true
-  max_object_labels: 12   # clutter cap: at most this many object boxes per frame (highest confidence first)
+  max_object_labels: 20   # at most this many object boxes per frame (highest confidence first)
 
 app:
   max_upload_mb: 200

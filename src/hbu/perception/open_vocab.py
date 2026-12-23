@@ -58,7 +58,7 @@ class OpenVocabDetector:
         ov = cfg.detector.open_vocab
         self.model_name = ov.live_model
         self.ignore = {s.lower() for s in ov.live_ignore}
-        self.allow = {s.lower() for s in ov.live_allow}
+        self.allow = {s.lower() for s in (*ov.live_allow, *ov.live_allow_more)} if ov.live_allow else set()
         self.synonyms = {k.lower(): v.lower() for k, v in ov.live_synonyms.items()}
 
     @property

@@ -29,6 +29,11 @@ def main() -> int:
         print("detector weights failed:", exc)
         ok = False
     try:
+        print("photo/video detector:", _ensure_weights(cfg.detector.offline_model, cfg.path(cfg.detector.weights_dir)))
+    except Exception as exc:
+        print("photo/video detector weights failed:", exc)
+        ok = False
+    try:
         print("extra objects:", _ensure_weights(cfg.detector.open_vocab.live_model, cfg.path(cfg.detector.weights_dir)))
     except Exception as exc:
         print("extra-object weights failed:", exc)

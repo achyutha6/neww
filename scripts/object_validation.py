@@ -56,12 +56,14 @@ class Coco:
         from ultralytics import YOLO
 
         self.m, self.imgsz, self.conf = YOLO(str(path)), imgsz, conf
+        self.strict: dict[str, float] = {}  # per-label minimum confidence (photo_video_v2)
 
     def detect(self, img) -> list[SeenObject]:
         r = self.m.predict(img, imgsz=self.imgsz, conf=self.conf, verbose=False)[0]
-        return [SeenObject(str(r.names[int(c)]).lower(), float(p), BBox(*map(float, b)), 0.0)
-                for b, c, p in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.cls.cpu().numpy(), r.boxes.conf.cpu().numpy(),
-                                   strict=True)]  # fmt: skip
+        out = [SeenObject(str(r.names[int(c)]).lower(), float(p), BBox(*map(float, b)), 0.0)
+               for b, c, p in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.cls.cpu().numpy(), r.boxes.conf.cpu().numpy(),
+                                  strict=True)]  # fmt: skip
+        return [o for o in out if o.conf >= self.strict.get(o.label, 0.0)]
 
 
 def build(cfg, name: str, extra_dir: Path):
@@ -77,9 +79,15 @@ def build(cfg, name: str, extra_dir: Path):
             d.allow = set()
         return d
 
+    def strict(c: Coco) -> Coco:
+        c.strict = {k.lower(): v for k, v in cfg.detector.class_min_conf.items()}
+        return c
+
     setups = {
         "shipped_live": lambda: (Coco(models / "yolov8n.pt", 320, 0.3), yoloe(ov.live_model, 416, 0.3)),
         "shipped_photo": lambda: (Coco(models / "yolov8n.pt", 640, 0.3), yoloe(ov.live_model, 640, 0.3)),
+        "photo_video_v2": lambda: (strict(Coco(models / cfg.detector.offline_model, 640, cfg.detector.offline_conf)),
+                                   yoloe(ov.live_model, 640, 0.3)),  # after the 2026-12-23 changes
         "yoloe_s_no_allow_list": lambda: (Coco(models / "yolov8n.pt", 640, 0.3),
                                           yoloe(ov.live_model, 640, 0.2, allow=False)),  # fmt: skip
         "yolov8m_plus_yoloe_s": lambda: (Coco(extra_dir / "yolov8m.pt", 640, 0.3), yoloe(ov.live_model, 640, 0.3)),

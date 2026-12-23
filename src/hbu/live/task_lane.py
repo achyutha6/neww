@@ -102,7 +102,7 @@ def lane_config(
             },
             "hands": {"interval_s": hands_interval_s},
             "pose": {"enabled": False},  # body keypoints come from the fall lane (shared)
-            "detector": {"open_vocab": {"video_extra": False}},  # the live lane stays light (scans run apart)
+            "detector": {"open_vocab": {"video_extra": False}, "use_offline_model": False},  # the live lane stays light
             "vlm": {"backends": list(vlm) if vlm is not None else ["mock"]},  # offline by default
         }
     )

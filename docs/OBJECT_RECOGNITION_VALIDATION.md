@@ -100,3 +100,26 @@ Recommended order: 1, 3 and 2 first (configuration and a smoothing layer, measur
 Set B could test only the phone, because no other object was shown. For the other categories, the webcam
 capture should be repeated with each object held 0.5-1 m from the camera (not against the lens) and then several
 objects on a table, with the person 1-2 m away.
+
+## Changes applied after this validation (2026-12-23, on the owner's request with a reference image)
+
+The owner shared a reference picture (a person cutting food at a kitchen table, skeleton plus labelled boxes:
+dining table, bowl, spoon, cups, bananas, bottle, orange, knife, broccoli) as the expected output.
+
+| Change | Where | Measured effect |
+|---|---|---|
+| YOLOE's everyday names mapped (office desk / kitchen table / nightstand -> table, decorative picture / frame -> picture frame, lamp shade -> lamp, converter -> charger, wall clock -> clock...) and more names allowed (eraser, ruler, vegetable, fruit, spatula, ladle...) | `detector.open_vocab.live_allow_more`, `live_synonyms` | Live scan: room scenes recall **0.37 -> 0.46**, precision 0.92 -> 0.90 (no speed cost) |
+| Photo and video analysis use the larger detector yolov8m at 0.25 (the live lanes keep yolov8n: fall monitor >= 4 fps unchanged) | `detector.offline_model`, `offline_conf`, `use_offline_model` | Reference image: **7 of 10** object types (before 5): dining table, bowl, cups, bananas, bottle, orange, person (+ the stool as "chair"); room scenes recall 0.44 -> 0.58, precision 0.79; about 1.5 s per photo |
+| Stricter thresholds for labels often given to a phone seen up close (scissors and toothbrush 0.5, remote 0.4) | `detector.class_min_conf` | Phone close-ups: found in 63 of 144 frames (before 0-8), false "scissors" 79 -> 23 |
+| "crayon" no longer shown (a false label for a knife in 3 real tests) | `live_allow` | - |
+| The table box is drawn in analysed videos; up to 20 labels | overlay | As in the reference |
+| A photo with only the upper body is never "lying down" / "sitting" / "standing" (bug: the reference person was called "lying down") | `hbu/photo.py` | Now "posture unclear" |
+
+Real market video with the new setting: knife, spoon, carrot, greens and bowl now detected (knife and spoon were
+missed before); cutting is still not recognised; more labels whose truth could not be checked (slipper, sandal,
+hat, umbrella, suitcase, necklace); the analysis took **10 min for 23 s of video** (before 3 min): the larger
+detector makes video analysis about 3x slower on this CPU.
+
+Still open: spoon, broccoli and knife missed on the reference image; thin objects (pen, cable, keys); wallet
+(in no model's list); label smoothing and "visible / possibly" tiers (proposal 3) not yet built; the live scan
+is still at 320 / 416 px (proposal 2 needs a webcam speed check); a new webcam capture with the listed objects.

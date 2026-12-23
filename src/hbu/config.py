@@ -67,6 +67,7 @@ class OpenVocabCfg(_Section):
     live_model: str = "yoloe-11s-seg-pf.pt"  # live and photo extra objects (YOLOE prompt-free: 4,585 names)
     live_ignore: list[str] = Field(default_factory=list)  # body, clothing and room tags left out
     live_allow: list[str] = Field(default_factory=list)  # only these extra-object names are shown (empty = all)
+    live_allow_more: list[str] = Field(default_factory=list)  # added to live_allow (names found in validation)
     live_synonyms: dict[str, str] = Field(default_factory=dict)  # e.g. iphone -> phone
     video_extra: bool = True  # analysed videos: also the extra objects (cutting board, vegetables, pan...)
     video_extra_interval_s: float = 1.0  # at most once per second of video, reused on the frames between
@@ -79,6 +80,10 @@ class DetectorCfg(_Section):
     conf: float = 0.3
     iou: float = 0.5
     classes_of_interest: list[str] = Field(default_factory=list)
+    offline_model: str = "yolov8m.pt"  # photo and video analysis: larger, more objects (speed is not critical)
+    offline_conf: float = 0.25  # threshold of the offline model
+    class_min_conf: dict[str, float] = Field(default_factory=dict)  # stricter thresholds for often-confused labels
+    use_offline_model: bool = True  # False in the live lanes (they keep `model`, the fall monitor's 4 fps rule)
     all_classes: bool = False  # addition A: every class of the model (80 COCO) instead of classes_of_interest
     exclude: list[str] = Field(default_factory=list)  # classes never reported, with all_classes (live and offline)
     open_vocab: OpenVocabCfg = Field(default_factory=OpenVocabCfg)
@@ -246,7 +251,7 @@ class OverlayCfg(_Section):
     font_scale: float = 0.5
     draw_hands: bool = True
     draw_interactions: bool = True
-    max_object_labels: int = 12  # at most this many object boxes per frame (highest confidence first)
+    max_object_labels: int = 20  # at most this many object boxes per frame (highest confidence first)
 
 
 class AppCfg(_Section):

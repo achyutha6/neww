@@ -69,6 +69,14 @@ def class_ids(names: dict[int, str], dcfg: Any, extra_exclude: tuple[str, ...] =
     return [i for i, n in names.items() if n.lower() in wanted] or None
 
 
+def offline_or_live(dcfg: Any, weights_dir: Path) -> str:
+    """The detector for photo and video analysis (``offline_model``, when its weights are on this PC and the
+    caller allows it), else the live ``model``. Nothing is downloaded at run time for the offline model."""
+    if dcfg.use_offline_model and dcfg.offline_model and (weights_dir / dcfg.offline_model).is_file():
+        return dcfg.offline_model
+    return dcfg.model
+
+
 class YoloDetectorTracker(DetectorTracker):
     def __init__(self, cfg: Config, vocab: ObjectVocabulary) -> None:
         self.cfg = cfg
@@ -93,9 +101,11 @@ class YoloDetectorTracker(DetectorTracker):
             self._model.set_classes(list(dcfg.open_vocab.classes))
             self._class_ids = None
         else:
-            self._model = YOLO(_ensure_weights(dcfg.model, wdir))
+            name = offline_or_live(dcfg, wdir)
+            self._model = YOLO(_ensure_weights(name, wdir))
             self._class_ids = class_ids(self._model.names, dcfg)
-        log.info("Detector loaded (%s) on %s", "YOLO-World" if dcfg.open_vocab.enabled else dcfg.model, self.device)
+            self._conf = dcfg.offline_conf if name == dcfg.offline_model and name != dcfg.model else dcfg.conf
+        log.info("Detector loaded (%s) on %s", "YOLO-World" if dcfg.open_vocab.enabled else name, self.device)
 
     def reset(self) -> None:
         if self._model is not None and getattr(self._model, "predictor", None) is not None:
@@ -110,7 +120,7 @@ class YoloDetectorTracker(DetectorTracker):
         results = self._model.track(
             frame,
             persist=True,
-            conf=dcfg.conf,
+            conf=getattr(self, "_conf", dcfg.conf),
             iou=dcfg.iou,
             imgsz=self.cfg.perception.imgsz,
             device=self.device,
@@ -129,8 +139,11 @@ class YoloDetectorTracker(DetectorTracker):
         cls = boxes.cls.cpu().numpy().astype(int)
         conf = boxes.conf.cpu().numpy()
         ids = boxes.id.cpu().numpy().astype(int) if boxes.id is not None else [None] * len(cls)
+        strict = {k.lower(): v for k, v in dcfg.class_min_conf.items()}
         for b, c, p, tid in zip(xyxy, cls, conf, ids, strict=False):
             raw = str(r.names[int(c)])
+            if p < strict.get(raw.lower(), 0.0):
+                continue  # an often-confused label needs more confidence
             label = self.vocab.map(raw)
             if label is None:
                 continue

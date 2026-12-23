@@ -42,7 +42,11 @@ def load_models(cfg: Config, pose_model: str, detector_model: str) -> tuple[Esti
 
     wdir = cfg.path(cfg.detector.weights_dir)
     pose = YOLO(_ensure_weights(pose_model, wdir))
-    det = YOLO(_ensure_weights(detector_model, wdir))
+    from hbu.perception.detector_tracker import offline_or_live
+
+    big = offline_or_live(cfg.detector, wdir)  # photos: the larger offline detector when it is on this PC
+    det_conf = cfg.detector.offline_conf if big != cfg.detector.model else cfg.detector.conf
+    det = YOLO(_ensure_weights(big if big != cfg.detector.model else detector_model, wdir))
     classes = class_ids(det.names, cfg.detector.model_copy(update={"all_classes": True}), ("person",))
     device = resolve_device(cfg.perception.device)
 
@@ -66,14 +70,17 @@ def load_models(cfg: Config, pose_model: str, detector_model: str) -> tuple[Esti
         return merge_objects(coco, off_person(extra.detect(img), estimate(img)))
 
     def coco_detect(img: np.ndarray) -> list[SeenObject]:
-        r = det.predict(img, imgsz=640, conf=cfg.detector.conf, classes=classes, device=device, verbose=False)[0]
+        r = det.predict(img, imgsz=640, conf=det_conf, classes=classes, device=device, verbose=False)[0]
         out = []
         if r.boxes is not None:
             for b, c, p in zip(r.boxes.xyxy.cpu().numpy(), r.boxes.cls.cpu().numpy(), r.boxes.conf.cpu().numpy(),
                                strict=True):  # fmt: skip
-                out.append(SeenObject(str(r.names[int(c)]).lower(), float(p), BBox(*map(float, b)), 0.0))
+                label = str(r.names[int(c)]).lower()
+                if p >= strict.get(label, 0.0):  # often-confused labels need more confidence
+                    out.append(SeenObject(label, float(p), BBox(*map(float, b)), 0.0))
         return out
 
+    strict = {k.lower(): v for k, v in cfg.detector.class_min_conf.items()}
     return estimate, detect
 
 
@@ -88,7 +95,9 @@ def posture(p: PersonState, min_conf: float = 0.3) -> str:
     label = rule_action(x)[0]
     if label == "bending" and x["torso_deg"] >= 55 and x["aspect"] > 1.2:
         label = "lying_down"  # one photo shows no drop: a horizontal torso in a wide body box means lying
-    if label in ("standing", "sitting", "walking") and {"hips", "legs"} & set(missing_parts(p.pose, min_conf)):
+    if label in ("standing", "sitting", "walking", "bending", "lying_down") and {"hips", "legs"} & set(
+        missing_parts(p.pose, min_conf)
+    ):  # only the upper body in view (e.g. a person at a table): stated, not guessed
         return "unclear"
     return label if label in STILL_POSTURES else "standing" if label == "walking" else "unclear"
 

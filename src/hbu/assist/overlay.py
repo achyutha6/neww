@@ -127,7 +127,7 @@ class Overlay:
                 img, f"person #{p.track_id}", (int(b.x1) + 3, int(b.y1) + 14), s * 0.9, (230, 230, 230), bg=(60, 60, 60)
             )
         highlighted = set(self._highlight) if ctx.frame_idx <= self._highlight_until else set()
-        shown = sorted((o for o in ctx.objects if o.label != "table"), key=lambda o: (o.ghost, -o.conf))
+        shown = sorted(ctx.objects, key=lambda o: (o.ghost, -o.conf))  # the table too, as in the reference image
         for o in shown[: max(0, self.cfg.max_object_labels)]:  # clutter cap, most confident first
             b = o.bbox
             color = _color_for(o.label)
